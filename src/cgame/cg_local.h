@@ -4502,6 +4502,7 @@ void CG_StrafeJump_Frame(void);
 void CG_ResetJumpSpeeds_f(void);
 void CG_DrawJumpSpeeds(hudComponent_t *comp);
 void CG_ResetStrafeAccuracy_f(void);
+void CG_StrafeAccuracyDebug_f(void);
 void CG_StrafeRunDebug_f(void);
 void CG_DrawStrafeAccuracy(hudComponent_t *comp);
 void CG_StrafeJump_Init(void);
@@ -4511,6 +4512,8 @@ void CG_StrafeRun_AddToScene(void);
 
 void CG_DrawCompText(hudComponent_t *comp, const char *str, vec4_t color, int fontStyle, fontHelper_t *font);
 void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t color, int align, int fontStyle, fontHelper_t *font);
+void CG_DrawCompMultilineTextColors(hudComponent_t *comp, const char *str, vec4_t color, const vec4_t *lineColors, int numLineColors,
+                                    int align, int fontStyle, fontHelper_t *font);
 
 qboolean CG_HudSave(int HUDToDuplicate, int HUDToDelete);
 void CG_HudEditorSetup(void);

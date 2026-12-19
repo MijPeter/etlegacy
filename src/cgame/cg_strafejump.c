@@ -39,21 +39,18 @@
 #define JUMPSPEEDS_STORED 32 ///< jumps remembered
 #define JUMPSPEEDS_SHOWN  6  ///< jumps drawn by the HUD component
 
-#define SA_FRAMETIME      0.008f ///< like ETJump, assume 125 fps physics
-#define SA_AIRACCELERATE  1.0f   ///< pm_airaccelerate in bg_pmove.c
-#define SA_MAX_SNAP_ACCEL 85.0f  ///< as in ETJump's snaphud
-#define SA_MAX_SNAPS      192    ///< 2 per accel step, plus the closing one
-
-#define SA_ACCELERATE       10.0f ///< pm_accelerate in bg_pmove.c
-#define SA_FRICTION         6.0f  ///< pm_friction
-#define SA_STOPSPEED        100.0f ///< pm_stopspeed
-#define SA_PRONESPEEDSCALE  0.21f ///< pm_proneSpeedScale
-#define SA_GROUND_SAMPLES   720   ///< directions tried per ground frame
-#define SA_GROUND_TOLERANCE 0.1f  ///< a ground frame within 10 % of the best is good
+#define SA_MAX_FRAMETIME   50     ///< longer gaps between scored frames (ms) aren't scored
+#define SA_AIRACCELERATE   1.0f   ///< pm_airaccelerate in bg_pmove.c
+#define SA_ACCELERATE      10.0f  ///< pm_accelerate in bg_pmove.c
+#define SA_FRICTION        6.0f   ///< pm_friction
+#define SA_STOPSPEED       100.0f ///< pm_stopspeed
+#define SA_PRONESPEEDSCALE 0.21f  ///< pm_proneSpeedScale
+#define SA_SAMPLES         720    ///< directions tried per frame
+#define SA_TOLERANCE       0.1f   ///< a frame within 10 % of the best one's speed change is good
 #define SA_HISTORY          512   ///< scored frames remembered, over a second even at high fps, to split accuracy at server times
 
 /**
- * @brief Strafe accuracy score of a span of air frames
+ * @brief Strafe accuracy score of a span of frames
  */
 typedef struct
 {
@@ -81,12 +78,9 @@ typedef struct
 		float points;
 	} history[SA_HISTORY];             ///< the last scored frames, ring buffer
 	int historyCount;                  ///< frames ever added, the next slot is historyCount % SA_HISTORY
-	float oldSpeed;                    ///< speed on the previous scored frame
 	int lastCommandTime;               ///< the last physics frame scored
-
-	float snapAccel;                   ///< accel the snap zones below were computed for
-	float snaps[SA_MAX_SNAPS];
-	int numSnaps;
+	vec2_t lastVelocity;               ///< horizontal velocity after that frame, i.e. before the next one
+	qboolean lastOnGround;             ///< whether the player stood on the ground after that frame
 } strafeJumpData_t;
 
 static strafeJumpData_t sj;
@@ -195,7 +189,6 @@ void CG_ResetJumpSpeeds_f(void)
 static void CG_ResetStrafeAccuracy(void)
 {
 	Com_Memset(&sj.total, 0, sizeof(sj.total));
-	sj.oldSpeed = 0;
 }
 
 /**
@@ -217,27 +210,24 @@ void CG_ResetStrafeAccuracy_f(void)
 	CG_ResetStrafeAccuracy();
 }
 
+static qboolean saDebug; ///< print every scored frame, see strafeaccuracy_debug
+
+/**
+ * @brief Console command strafeaccuracy_debug: toggles printing every scored
+ * frame (temporary, to check the scoring)
+ */
+void CG_StrafeAccuracyDebug_f(void)
+{
+	saDebug = !saDebug;
+	CG_Printf("Strafe accuracy debug %s\n", saDebug ? "on" : "off");
+}
+
 /**
  * @return the accuracy in percent, or -1 when no frame was scored
  */
 static float CG_StrafeAccuracyPercent(const strafeAccuracy_t *acc)
 {
 	return acc->frames ? (float)(100.0 * acc->score / acc->frames) : -1.f;
-}
-
-/**
- * @brief Angle in radians normalized to [-pi, pi)
- */
-static float CG_AngleNormalizePI(float angle)
-{
-	angle = fmodf(angle + M_PI, 2.f * M_PI);
-
-	if (angle < 0)
-	{
-		angle += 2.f * M_PI;
-	}
-
-	return angle - M_PI;
 }
 
 /**
@@ -301,146 +291,37 @@ static float CG_StrafeCmdScale(const playerState_t *ps, const usercmd_t *cmd)
 }
 
 /**
- * @brief qsort comparator for floats
- */
-static int CG_CompareFloats(const void *a, const void *b)
-{
-	float fa = *(const float *)a, fb = *(const float *)b;
-
-	return (fa > fb) - (fa < fb);
-}
-
-/**
- * @brief Snap zones, from ETJump's SnaphudData::updateState().
- *
- * pmove rounds the velocity to whole numbers every frame, so how much speed
- * a frame of acceleration really adds depends on the yaw. The angles here
- * split the first quadrant into zones in which that rounding stays the same.
- * @param[in] accel speed added per frame, before the rounding
- */
-static void CG_UpdateSnapZones(float accel)
-{
-	float step;
-
-	if (accel == sj.snapAccel)
-	{
-		return;
-	}
-
-	sj.snapAccel = accel;
-	sj.numSnaps  = 0;
-
-	for (step = floorf(accel + 0.5f) - 0.5f; step > 0.f && sj.numSnaps + 2 < SA_MAX_SNAPS; step -= 1.f)
-	{
-		sj.snaps[sj.numSnaps++] = acos(step / accel);
-		sj.snaps[sj.numSnaps++] = asin(step / accel);
-	}
-
-	qsort(sj.snaps, sj.numSnaps, sizeof(sj.snaps[0]), CG_CompareFloats);
-
-	// we might not have any valid angles on low speeds
-	sj.snaps[sj.numSnaps] = sj.numSnaps ? sj.snaps[0] + M_PI / 2.f : M_PI / 2.f;
-	sj.numSnaps++;
-}
-
-/**
- * @brief From ETJump's PmoveUtilsV2::strafingForwards(): whether the view
- * points the way the keys suggest (looking ahead with +forward, ...)
- */
-static qboolean CG_StrafingForwards(const playerState_t *ps, const usercmd_t *cmd, float wishspeed, const vec2_t wishvel)
-{
-	float speed = sqrt(ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1]);
-	float diffAngle;
-
-	// not strafing if speed is low, or no user input
-	if (speed < wishspeed || (!cmd->forwardmove && !cmd->rightmove))
-	{
-		return qfalse;
-	}
-
-	diffAngle = AngleDelta(RAD2DEG(atan2(wishvel[1], wishvel[0])), RAD2DEG(atan2(ps->velocity[1], ps->velocity[0])));
-
-	// fullbeat / halfbeat / invert (holding +moveleft) or
-	// fullbeat / halfbeat / invert (holding +moveright) or nobeat
-	return (cmd->rightmove < 0 && diffAngle >= 0) || (cmd->rightmove > 0 && diffAngle < 0)
-	       || (cmd->forwardmove != 0 && diffAngle >= 0);
-}
-
-/**
- * @brief Whether the angle lies in the zone going counter-clockwise from start to end
- */
-static qboolean CG_InSnapZone(float start, float end, float angle)
-{
-	float dist = CG_AngleNormalizePI(angle - start);
-
-	return dist >= 0 && dist <= CG_AngleNormalizePI(end - start);
-}
-
-/**
- * @brief From ETJump's SnaphudData::inMainAccelZone(): whether the wish
- * direction is in the same snap zone as the optimal angle, on the side of
- * it that still gains the most speed.
- */
-static qboolean CG_InMainAccelZone(const playerState_t *ps, const usercmd_t *cmd, const vec2_t wishvel, float wishspeed,
-                                   float velAngle, float optAngle)
-{
-	qboolean forwards    = CG_StrafingForwards(ps, cmd, wishspeed, wishvel);
-	qboolean rightStrafe = (forwards && cmd->rightmove > 0)
-	                       || (!forwards && (cmd->rightmove < 0 || (cmd->forwardmove != 0 && cmd->rightmove == 0)));
-	float optAbsolute = CG_AngleNormalizePI(rightStrafe ? velAngle - optAngle : velAngle + optAngle);
-	float yaw         = atan2(wishvel[1], wishvel[0]);
-	int   i, q;
-
-	for (i = 0; i < sj.numSnaps - 1; i++)
-	{
-		for (q = 0; q < 4; q++)
-		{
-			float offset = q * M_PI / 2.f;
-			float start  = sj.snaps[i] + offset;
-			float end    = sj.snaps[i + 1] + offset;
-
-			if (CG_InSnapZone(start, end, optAbsolute) && CG_InSnapZone(start, end, yaw))
-			{
-				// measure from the zone start, not 0 .. 2 * pi,
-				// to avoid failing at the wraparound point
-				float distYaw = CG_AngleNormalizePI(yaw - start);
-				float distOpt = CG_AngleNormalizePI(optAbsolute - start);
-
-				// being equal to opt angle means we're still gaining maximum accel
-				return rightStrafe ? distYaw <= distOpt : distYaw >= distOpt;
-			}
-		}
-	}
-
-	return qfalse;
-}
-
-/**
- * @brief Speed after one ground frame of pmove (PM_Friction, PM_Accelerate
- * and the velocity rounding) on flat ground.
+ * @brief Speed after one frame of pmove on flat ground or in the air:
+ * PM_Friction on the ground, then PM_Accelerate. With g_fixedphysics (the
+ * default) pmove doesn't round the velocity, so neither does this.
  * @param[in] vel horizontal velocity before the frame
  * @param[in] dx
  * @param[in] dy direction of the acceleration, a unit vector
  * @param[in] wishspeed
  * @param[in] accel speed the acceleration adds per frame at most
+ * @param[in] onGround whether friction applies
+ * @param[in] frametime in seconds
  */
-static float CG_GroundFrameSpeed(const vec2_t vel, float dx, float dy, float wishspeed, float accel)
+static float CG_StrafeFrameSpeed(const vec2_t vel, float dx, float dy, float wishspeed, float accel, qboolean onGround, float frametime)
 {
 	float vx = vel[0], vy = vel[1];
 	float speed = sqrt(vx * vx + vy * vy);
 	float add;
 
-	if (speed < 1)
+	if (onGround)
 	{
-		vx = vy = 0;
-	}
-	else
-	{
-		float control  = speed < SA_STOPSPEED ? SA_STOPSPEED : speed;
-		float newspeed = MAX(speed - control * SA_FRICTION * SA_FRAMETIME, 0) / speed;
+		if (speed < 1)
+		{
+			vx = vy = 0;
+		}
+		else
+		{
+			float control  = speed < SA_STOPSPEED ? SA_STOPSPEED : speed;
+			float newspeed = MAX(speed - control * SA_FRICTION * frametime, 0) / speed;
 
-		vx *= newspeed;
-		vy *= newspeed;
+			vx *= newspeed;
+			vy *= newspeed;
+		}
 	}
 
 	add = wishspeed - (vx * dx + vy * dy);
@@ -452,41 +333,56 @@ static float CG_GroundFrameSpeed(const vec2_t vel, float dx, float dy, float wis
 		vy += a * dy;
 	}
 
-	vx = floor(vx + 0.5f);
-	vy = floor(vy + 0.5f);
-
 	return sqrt(vx * vx + vy * vy);
 }
 
 /**
- * @brief Points for a ground frame (not from ETJump, which only scores air).
+ * @brief Points for a frame, in the air or on the ground.
  *
  * Simulates the frame for the direction the keys and view point to, and for
- * every direction in steps of 0.5 degrees. A frame within 10 % of the best
- * one's speed change is good; one that still gains speed scores half.
- * Running straight at full speed scores 0: a strafe angle of about 20 degrees
- * keeps gaining speed (the circle-jump effect).
+ * every direction in steps of 0.5 degrees with the best wish speed the keys
+ * allow. A frame within 10 % of the best one's speed change is good; one
+ * that still gains speed scores half. So in the air the view has to stay
+ * close to the optimal angle, and holding jump (which lowers the wish speed)
+ * costs points. Running straight at full speed on the ground scores 0: a
+ * strafe angle of about 20 degrees keeps gaining speed (the circle-jump
+ * effect).
+ * @param[in] ps
+ * @param[in] vel horizontal velocity before the frame
+ * @param[in] frametime in seconds
+ * @param[in] wishvel direction the keys and view point to
+ * @param[in] wishspeed the frame's wish speed
+ * @param[in] bestWishspeed the wish speed without the handicaps the player
+ *            can drop at will (holding jump in the air)
+ * @param[in] speed horizontal speed before the frame
+ * @param[in] velAngle direction of vel, in radians
+ * @param[in] onGround
+ * @param[out] actualOut speed after the frame as the player chose it
+ * @param[out] bestOut speed after the best frame
  */
-static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel, float wishspeed, float speed, float velAngle)
+static double CG_StrafeFramePoints(const playerState_t *ps, const vec2_t vel, float frametime, const vec2_t wishvel, float wishspeed, float bestWishspeed,
+                                   float speed, float velAngle, qboolean onGround, float *actualOut, float *bestOut)
 {
-	float  accel   = SA_ACCELERATE * wishspeed * SA_FRAMETIME;
+	float  scale   = (onGround ? SA_ACCELERATE : SA_AIRACCELERATE) * frametime;
 	float  wishlen = sqrt(wishvel[0] * wishvel[0] + wishvel[1] * wishvel[1]);
 	float  actual, best, tolerance;
 	double dx, dy, stepCos, stepSin;
 	int    i;
 
-	// variable friction for AI's, as in PM_Accelerate
-	if (ps->friction > 0)
+	// variable friction for AI's, as in PM_Accelerate (on the ground only)
+	if (onGround && ps->friction > 0)
 	{
-		accel /= ps->friction;
+		scale /= ps->friction;
 	}
+
+	*actualOut = *bestOut = speed;
 
 	if (wishlen <= 0)
 	{
 		return 0;
 	}
 
-	actual = CG_GroundFrameSpeed(ps->velocity, wishvel[0] / wishlen, wishvel[1] / wishlen, wishspeed, accel);
+	actual = CG_StrafeFrameSpeed(vel, wishvel[0] / wishlen, wishvel[1] / wishlen, wishspeed, scale * wishspeed, onGround, frametime);
 	best   = actual;
 
 	// every direction, starting at the velocity's. The direction is turned
@@ -495,12 +391,12 @@ static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel
 	// systems lack.
 	dx      = cos(velAngle);
 	dy      = sin(velAngle);
-	stepCos = cos(2. * M_PI / SA_GROUND_SAMPLES);
-	stepSin = sin(2. * M_PI / SA_GROUND_SAMPLES);
+	stepCos = cos(2. * M_PI / SA_SAMPLES);
+	stepSin = sin(2. * M_PI / SA_SAMPLES);
 
-	for (i = 0; i < SA_GROUND_SAMPLES; i++)
+	for (i = 0; i < SA_SAMPLES; i++)
 	{
-		float  s = CG_GroundFrameSpeed(ps->velocity, (float)dx, (float)dy, wishspeed, accel);
+		float  s = CG_StrafeFrameSpeed(vel, (float)dx, (float)dy, bestWishspeed, scale * bestWishspeed, onGround, frametime);
 		double nx;
 
 		if (s > best)
@@ -513,9 +409,12 @@ static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel
 		dx = nx;
 	}
 
-	// above what the ground sustains (e.g. just landed), every direction
-	// loses speed: the tolerance then applies to the smallest loss
-	tolerance = SA_GROUND_TOLERANCE * fabs(best - speed);
+	*actualOut = actual;
+	*bestOut   = best;
+
+	// when every direction loses speed (on the ground above what it
+	// sustains, e.g. just landed), the tolerance applies to the smallest loss
+	tolerance = SA_TOLERANCE * fabs(best - speed);
 
 	if (actual >= best - tolerance)
 	{
@@ -526,62 +425,46 @@ static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel
 }
 
 /**
- * @brief Points for an air frame, like ETJump's
- * StrafeQualityV2::updateStrafeQuality().
- */
-static double CG_AirFramePoints(const playerState_t *ps, const usercmd_t *cmd, const vec2_t wishvel, float wishspeed, float speed, float velAngle)
-{
-	float accel    = SA_AIRACCELERATE * wishspeed * SA_FRAMETIME;
-	float num      = wishspeed - accel;
-	float optAngle = num >= speed ? 0 : acos(num / speed);
-
-	CG_UpdateSnapZones(MIN(accel, SA_MAX_SNAP_ACCEL));
-
-	if (speed < wishspeed)
-	{
-		// possibly good frame under ground speed if speed increased
-		// note that without speed increased you could go forward in
-		// a "ps.speed - 1" angle endlessly because of velocity snapping
-		if (speed > sj.oldSpeed)
-		{
-			// good frame if no upmove and either only forwardmove or only rightmove,
-			// otherwise only half as good because not optimal
-			return (cmd->upmove == 0 && (!cmd->forwardmove != !cmd->rightmove)) ? 1 : 0.5;
-		}
-
-		return 0;
-	}
-
-	// good frame above ground speed if no upmove and in main accel zone
-	if (cmd->upmove == 0 && CG_InMainAccelZone(ps, cmd, wishvel, wishspeed, velAngle, optAngle))
-	{
-		return 1;
-	}
-
-	// or if speed increased, half as good because not optimal
-	return speed > sj.oldSpeed ? 0.5 : 0;
-}
-
-/**
  * @brief Scores one physics frame of strafing, in the air or on the
- * ground. It looks at the newest command (keys and view) against the
- * predicted velocity, i.e. at the acceleration the player is choosing.
+ * ground: the newest command (keys and view) against the velocity before
+ * it, i.e. the predicted velocity of the frame before. Judging it against
+ * the velocity after it would be wrong by the turn the frame itself made,
+ * which in the air at speed is about the width of the good window.
  */
 static void CG_UpdateStrafeAccuracy(const playerState_t *ps)
 {
 	usercmd_t cmd;
 	vec3_t    forward, right, point;
-	vec2_t    wishvel;
-	float     wishspeed, speed, velAngle;
-	qboolean  onGround = ps->groundEntityNum != ENTITYNUM_NONE;
+	vec2_t    wishvel, vel;
+	float     wishspeed, bestWishspeed, speed, velAngle, actual, best, frametime;
+	qboolean  onGround;
 	double    points;
+	int       msec;
 
 	// once per physics frame
 	if (ps->commandTime == sj.lastCommandTime)
 	{
 		return;
 	}
+
+	// the state before this frame is the one after the frame before
+	msec     = ps->commandTime - sj.lastCommandTime;
+	vel[0]   = sj.lastVelocity[0];
+	vel[1]   = sj.lastVelocity[1];
+	onGround = sj.lastOnGround;
+
 	sj.lastCommandTime = ps->commandTime;
+	sj.lastVelocity[0] = ps->velocity[0];
+	sj.lastVelocity[1] = ps->velocity[1];
+	sj.lastOnGround    = ps->groundEntityNum != ENTITYNUM_NONE;
+
+	// several frames at once (e.g. a dropped client frame, a new life)
+	// or going back in time: no single frame to judge
+	if (msec <= 0 || msec > SA_MAX_FRAMETIME)
+	{
+		return;
+	}
+	frametime = msec * 0.001f;
 
 	trap_GetUserCmd(trap_GetCurrentCmdNumber(), &cmd);
 
@@ -626,8 +509,8 @@ static void CG_UpdateStrafeAccuracy(const playerState_t *ps)
 	wishvel[1] = forward[1] * cmd.forwardmove + right[1] * cmd.rightmove;
 	wishspeed  = CG_StrafeCmdScale(ps, &cmd) * sqrt(wishvel[0] * wishvel[0] + wishvel[1] * wishvel[1]);
 
-	speed    = sqrt(ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1]);
-	velAngle = atan2(ps->velocity[1], ps->velocity[0]);
+	speed    = sqrt(vel[0] * vel[0] + vel[1] * vel[1]);
+	velAngle = atan2(vel[1], vel[0]);
 
 	if (onGround)
 	{
@@ -641,11 +524,25 @@ static void CG_UpdateStrafeAccuracy(const playerState_t *ps)
 			wishspeed = MIN(wishspeed, ps->speed * ps->crouchSpeedScale);
 		}
 
-		points = CG_GroundFramePoints(ps, wishvel, wishspeed, speed, velAngle);
+		bestWishspeed = wishspeed;
 	}
 	else
 	{
-		points = CG_AirFramePoints(ps, &cmd, wishvel, wishspeed, speed, velAngle);
+		// the best frame doesn't hold jump or crouch in the air, which lower
+		// the wish speed (PM_CmdScale counts upmove)
+		usercmd_t noUp = cmd;
+
+		noUp.upmove   = 0;
+		bestWishspeed = CG_StrafeCmdScale(ps, &noUp) * sqrt(wishvel[0] * wishvel[0] + wishvel[1] * wishvel[1]);
+	}
+
+	points = CG_StrafeFramePoints(ps, vel, frametime, wishvel, wishspeed, bestWishspeed, speed, velAngle, onGround, &actual, &best);
+
+	if (saDebug)
+	{
+		CG_Printf("sa %s %dms f%d r%d u%d ws %.0f best ws %.0f speed %.1f gain %.3f best gain %.3f -> %.1f\n",
+		          onGround ? "ground" : "air", msec, cmd.forwardmove, cmd.rightmove, cmd.upmove,
+		          wishspeed, bestWishspeed, speed, actual - speed, best - speed, points);
 	}
 
 	sj.total.score += points;
@@ -657,7 +554,6 @@ static void CG_UpdateStrafeAccuracy(const playerState_t *ps)
 	sj.history[sj.historyCount % SA_HISTORY].time   = ps->commandTime;
 	sj.history[sj.historyCount % SA_HISTORY].points = points;
 	sj.historyCount++;
-	sj.oldSpeed = speed;
 }
 
 /**
@@ -723,8 +619,56 @@ void CG_StrafeJump_Frame(void)
 }
 
 /**
- * @brief HUD component: the last jump speeds, oldest first, each one green
- * when faster than the jump before it and red when slower.
+ * @brief Color of a jump speed, from the bright part of matplotlib's
+ * "plasma" colormap (0.4 to 1): magenta up to 300, then pink, orange and
+ * yellow from 450 up. A perceptually uniform map: brightness rises steadily,
+ * so speeds stay distinguishable everywhere on the scale.
+ * @param[in] speed
+ * @param[out] color
+ */
+static void CG_JumpSpeedColor(int speed, vec4_t color)
+{
+	static const struct
+	{
+		float speed;
+		vec3_t color;
+	} stops[] =
+	{
+		{ 300, { 0.694f, 0.165f, 0.565f } }, // #b12a90
+		{ 325, { 0.800f, 0.278f, 0.471f } }, // #cc4778
+		{ 350, { 0.882f, 0.392f, 0.384f } }, // #e16462
+		{ 375, { 0.949f, 0.518f, 0.294f } }, // #f2844b
+		{ 400, { 0.988f, 0.651f, 0.212f } }, // #fca636
+		{ 425, { 0.988f, 0.808f, 0.145f } }, // #fcce25
+		{ 450, { 0.941f, 0.976f, 0.129f } }, // #f0f921
+	};
+	int last = (int)ARRAY_LEN(stops) - 1;
+	int i;
+
+	color[3] = 1.f;
+
+	if (speed <= stops[0].speed)
+	{
+		VectorCopy(stops[0].color, color);
+		return;
+	}
+
+	if (speed >= stops[last].speed)
+	{
+		VectorCopy(stops[last].color, color);
+		return;
+	}
+
+	for (i = 1; speed > stops[i].speed; i++)
+	{
+	}
+
+	vec3_lerp(stops[i - 1].color, stops[i].color, (speed - stops[i - 1].speed) / (stops[i].speed - stops[i - 1].speed), color);
+}
+
+/**
+ * @brief HUD component: the last jump speeds, oldest first, colored by
+ * speed (see CG_JumpSpeedColor).
  * Style 1 hides the "Jump speeds" label, style 2 turns the colors off,
  * style 4 adds the strafe accuracy of the movement since the jump before
  * (air time and the run-up on the ground), i.e. what produced the speed.
@@ -732,14 +676,18 @@ void CG_StrafeJump_Frame(void)
  */
 void CG_DrawJumpSpeeds(hudComponent_t *comp)
 {
-	char text[256];
-	int  first, i;
+	char   text[256];
+	vec4_t colors[JUMPSPEEDS_SHOWN + 1];
+	int    numColors = 0;
+	int    first, i;
 
 	text[0] = '\0';
 
 	if (!(comp->style & 1))
 	{
 		Q_strcat(text, sizeof(text), "Jump speeds");
+		Vector4Copy(comp->colorMain, colors[numColors]);
+		numColors++;
 	}
 
 	first = MAX(0, sj.count - JUMPSPEEDS_SHOWN);
@@ -747,22 +695,17 @@ void CG_DrawJumpSpeeds(hudComponent_t *comp)
 	for (i = first; i < sj.count; i++)
 	{
 		int        speed     = sj.speeds[i % JUMPSPEEDS_STORED];
-		const char *color    = "";
 		const char *accuracy = "";
 
-		if (!(comp->style & 2) && i > 0 && i > sj.count - JUMPSPEEDS_STORED)
+		if (comp->style & 2)
 		{
-			int prev = sj.speeds[(i - 1) % JUMPSPEEDS_STORED];
-
-			if (speed > prev)
-			{
-				color = S_COLOR_GREEN;
-			}
-			else if (speed < prev)
-			{
-				color = S_COLOR_RED;
-			}
+			Vector4Copy(comp->colorMain, colors[numColors]);
 		}
+		else
+		{
+			CG_JumpSpeedColor(speed, colors[numColors]);
+		}
+		numColors++;
 
 		if (comp->style & 4)
 		{
@@ -771,7 +714,7 @@ void CG_DrawJumpSpeeds(hudComponent_t *comp)
 			accuracy = acc < 0 ? " -" : va(" %.0f%%", acc);
 		}
 
-		Q_strcat(text, sizeof(text), va("%s%s%d%s", text[0] ? "\n" : "", color, speed, accuracy));
+		Q_strcat(text, sizeof(text), va("%s%d%s", text[0] ? "\n" : "", speed, accuracy));
 	}
 
 	if (!text[0])
@@ -779,7 +722,7 @@ void CG_DrawJumpSpeeds(hudComponent_t *comp)
 		return;
 	}
 
-	CG_DrawCompMultilineText(comp, text, comp->colorMain, comp->alignText, comp->styleText, &cgs.media.limboFont1);
+	CG_DrawCompMultilineTextColors(comp, text, comp->colorMain, (const vec4_t *)colors, numColors, comp->alignText, comp->styleText, &cgs.media.limboFont1);
 }
 
 /**

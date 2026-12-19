@@ -480,6 +480,23 @@ void CG_DrawCompText(hudComponent_t *comp, const char *str, vec4_t color, int fo
  */
 void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t color, int align, int fontStyle, fontHelper_t *font)
 {
+	CG_DrawCompMultilineTextColors(comp, str, color, NULL, 0, align, fontStyle, font);
+}
+
+/**
+ * @brief CG_DrawCompMultilineText with a color of its own for each line
+ * @param[in] comp
+ * @param[in] str
+ * @param[in] color for lines without one of their own; its alpha applies to all
+ * @param[in] lineColors colors of the first lines, or NULL
+ * @param[in] numLineColors
+ * @param[in] align
+ * @param[in] fontStyle
+ * @param[in] font
+ */
+void CG_DrawCompMultilineTextColors(hudComponent_t *comp, const char *str, vec4_t color, const vec4_t *lineColors, int numLineColors,
+                                    int align, int fontStyle, fontHelper_t *font)
+{
 	unsigned int lineNumber = 0;
 	float        x = comp->location.x, y = comp->location.y;
 	float        w = 0, w2, h = 0, h2, scale, paddingW, paddingH;
@@ -581,8 +598,37 @@ void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t colo
 		}
 	}
 
-	CG_DrawMultilineText(comp->location.x + paddingW, y + ((h2 + h) * .5f) / lineNumber, comp->location.w - (paddingW * 2), scale, scale, color, str,
-	                     h2 / lineNumber, 0, 0, fontStyle, align, font);
+	if (!lineColors)
+	{
+		CG_DrawMultilineText(comp->location.x + paddingW, y + ((h2 + h) * .5f) / lineNumber, comp->location.w - (paddingW * 2), scale, scale, color, str,
+		                     h2 / lineNumber, 0, 0, fontStyle, align, font);
+		return;
+	}
+
+	// line by line, each at the place the whole text would put it
+	{
+		unsigned int i = 0;
+
+		Q_strncpyz(temp, str, sizeof(temp));
+
+		for (ptr = strtok(temp, "\n"); ptr; ptr = strtok(NULL, "\n"), i++)
+		{
+			vec4_t lineColor;
+
+			if ((int)i < numLineColors)
+			{
+				Vector4Copy(lineColors[i], lineColor);
+				lineColor[3] = color[3];
+			}
+			else
+			{
+				Vector4Copy(color, lineColor);
+			}
+
+			CG_DrawMultilineText(comp->location.x + paddingW, y + ((h2 + h) * .5f) / lineNumber + i * (h2 / lineNumber),
+			                     comp->location.w - (paddingW * 2), scale, scale, lineColor, ptr, h2 / lineNumber, 0, 0, fontStyle, align, font);
+		}
+	}
 }
 
 /**
