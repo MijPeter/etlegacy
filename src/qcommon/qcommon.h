@@ -784,7 +784,10 @@ issues.
 
 // ET: Legacy specific - used by engine code
 #define BASEGAME        "etmain"
-#define DEFAULT_MODGAME MODNAME
+// the engine always defaults to the stock mod, also in builds of another
+// mod (MODNAME), so its players keep their ET: Legacy settings until they
+// join that mod's server
+#define DEFAULT_MODGAME "legacy"
 
 /**
  * @struct modHash

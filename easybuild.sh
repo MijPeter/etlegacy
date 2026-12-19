@@ -594,7 +594,7 @@ generate_configuration() {
         INSTALL_OMNIBOT=0
     fi
 
-    MODNAME=${MODNAME:-legacy}
+    MODNAME=${MODNAME:-straferun}
     MODURL=${MODURL:-www.etlegacy.com}
 
     einfo "Configuring ET: Legacy..."

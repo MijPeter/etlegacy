@@ -1,0 +1,134 @@
+# Builds the straferun mod for every desktop platform and merges the client
+# libraries into one pk3, so players on any OS can join a straferun server
+# and download what they need. Adapted from the desktop-mods and merge-mods
+# jobs of ci.yml. The mod name comes from MODNAME in CMakeLists.txt and
+# easybuild.sh.
+#
+# Run it by hand from the Actions tab (or `gh workflow run straferun-mod.yml
+# --ref strafejump`); the result is the "straferun-mod" artifact:
+#   straferun_<version>.pk3     goes into the server's straferun/ folder,
+#                                clients download it from the server
+#   straferun-server-<ver>.zip  the pk3 plus the server libraries (qagame)
+name: Straferun mod
+
+on:
+  workflow_dispatch:
+
+env:
+  MOD: straferun
+
+jobs:
+  version:
+    runs-on: &ubuntu ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      describe: ${{ steps.git.outputs.describe }}
+      tag: ${{ steps.git.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      # The version in the pk3 name comes from the last tag. Forks may not
+      # have the upstream tags, so fetch them from etlegacy as a fallback.
+      - name: Fetch git version information
+        id: git
+        run: |
+          git fetch --tags --force || true
+          if ! git describe --abbrev=0 >/dev/null 2>&1; then
+            git fetch --tags https://github.com/etlegacy/etlegacy.git || true
+          fi
+          git_describe=$(git describe --abbrev=7 2>/dev/null | awk '{$1=$1};1')
+          git_tag=$(git describe --abbrev=0 2>/dev/null | awk '{$1=$1};1')
+          echo "Version info: $git_describe ?? $git_tag"
+          {
+            echo "describe=$git_describe"
+            echo "tag=$git_tag"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ startsWith(matrix.os, 'windows') && 'cmd' || 'bash' }}
+    env:
+      CI_ETL_DESCRIBE: ${{ needs.version.outputs.describe }}
+      CI_ETL_TAG: ${{ needs.version.outputs.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lnx64
+            os: *ubuntu
+            lib: .so
+            build: misc/docker-ci.sh run lnx-build ./easybuild.sh build -64 -ninja -mod
+          - name: osx
+            os: macos-15
+            lib: _mac
+            build: SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools ./easybuild.sh build -64 --osx=10.10 --osx-arc="x86_64;arm64" -ninja -mod
+          - name: win
+            os: windows-2022
+            lib: .dll
+            build: call .\easybuild.bat build -mod
+          - name: win64
+            os: windows-2022
+            lib: .dll
+            build: call .\easybuild.bat build -64 -mod
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Install dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew bundle
+          brew install freetype librsvg graphicsmagick imagemagick
+
+      - name: Build mod
+        run: ${{ matrix.build }}
+
+      # lnx64 also provides the pk3 with the game scripts and assets, which
+      # gets every platform's libraries added below.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-mod
+          path: |
+            build/${{ env.MOD }}/cgame*${{ matrix.lib }}
+            build/${{ env.MOD }}/ui*${{ matrix.lib }}
+            build/${{ env.MOD }}/qagame*${{ matrix.lib }}
+            ${{ matrix.name == 'lnx64' && format('build/{0}/{0}_*.pk3', env.MOD) || '' }}
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [version, build]
+    runs-on: *ubuntu
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*-mod"
+          path: platforms
+          merge-multiple: true
+
+      # platforms.manifest tells the server (g_oss) which client platforms the
+      # pk3 supports, which server browsers show.
+      - name: Merge mod files
+        run: |
+          echo "win_x86 win_x86_64 lnx_x86_64 macos_x86_64 macos_aarch64" > platforms.manifest
+          mv platforms/${MOD}_*.pk3 .
+          zip -rvj -MM ${MOD}_*.pk3 platforms.manifest platforms/cgame* platforms/ui*
+          zip -rvj -MM "${MOD}-server-${{ needs.version.outputs.describe }}.zip" ${MOD}_*.pk3 platforms/qagame*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.MOD }}-mod
+          path: |
+            ${{ env.MOD }}_*.pk3
+            ${{ env.MOD }}-server-*.zip
+          if-no-files-found: error

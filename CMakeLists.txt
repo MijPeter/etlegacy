@@ -39,7 +39,7 @@ include(cmake/ETLFunctions.cmake)
 # General
 #-----------------------------------------------------------------
 
-set(MODNAME "legacy" CACHE STRING "Default mod name")
+set(MODNAME "straferun" CACHE STRING "Default mod name")
 set(MODURL "www.etlegacy.com" CACHE STRING "Default mod URL")
 
 #-----------------------------------------------------------------
