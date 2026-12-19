@@ -36,6 +36,11 @@
  * be reached in order and one or more finish zones. Zones are axis aligned
  * boxes and can be shared by several runs, as can teleport spots.
  *
+ * Players pick a run with /straferun <number>, which teleports them to its
+ * spot; /straferuns lists them. The client is told about the run with
+ * sj_select, sj_start, sj_finish and sj_cancel server commands, for its
+ * HUD timer.
+ *
  * The timer starts when the player enters a start zone. Each user command's
  * movement is swept against the zones, so a fast player can't skip a zone
  * between two server frames, and times are interpolated to the moment of
@@ -435,6 +440,7 @@ static void G_Timerun_Cancel(gentity_t *ent, const char *reason)
 	}
 
 	tc->running = qfalse;
+	trap_SendServerCommand(ent - g_entities, "sj_cancel");
 	trap_SendServerCommand(ent - g_entities, va("cpm \"^3Run cancelled: %s\n\"", reason));
 }
 
@@ -476,12 +482,6 @@ void G_Timerun_ClientThink(gentity_t *ent)
 	float         frac, minFrac;
 	double        time;
 	int           i;
-
-	// step 4: until there is a command to pick one, the first run is selected
-	if (tc->run < 0 && tr.numRuns)
-	{
-		tc->run = 0;
-	}
 
 	if (tc->run < 0 || client->sess.sessionTeam == TEAM_SPECTATOR)
 	{
@@ -526,6 +526,7 @@ void G_Timerun_ClientThink(gentity_t *ent)
 				tc->running        = qtrue;
 				tc->startTime      = startTime + frac * (ps->commandTime - startTime);
 				tc->nextCheckpoint = 0;
+				trap_SendServerCommand(ent - g_entities, va("sj_start %.3f", tc->startTime));
 				trap_SendServerCommand(ent - g_entities, va("cpm \"^7Run ^3%d. %s^7 started\n\"", run->number, run->name));
 				break;
 			}
@@ -562,9 +563,98 @@ void G_Timerun_ClientThink(gentity_t *ent)
 			tc->running = qfalse;
 			t           = G_Timerun_FormatTime(time);
 
+			trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f", time));
+
 			trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s\"", run->number, run->name, t));
 			trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s\n\"", run->number, run->name, t));
 			break;
 		}
 	}
+}
+
+/**
+ * @brief /straferuns: lists the runs of the map
+ */
+void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value)
+{
+	int clientNum = ent - g_entities;
+	int i;
+
+	if (!tr.numRuns)
+	{
+		trap_SendServerCommand(clientNum, "print \"No strafe runs on this map.\n\"");
+		return;
+	}
+
+	trap_SendServerCommand(clientNum, va("print \"^7Strafe runs on %s (select with ^3/straferun <number>^7):\n\"", level.rawmapname));
+
+	for (i = 0; i < tr.numRuns; i++)
+	{
+		trap_SendServerCommand(clientNum, va("print \"^3%3d^7. %s%s\n\"", tr.runs[i].number, tr.runs[i].name,
+		                                     tr.clients[clientNum].run == i ? " ^2(selected)" : ""));
+	}
+}
+
+/**
+ * @brief /straferun <number>: selects a run and teleports to its spot, with
+ * no speed, full health and full stamina, so every attempt starts the same
+ */
+void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
+{
+	int          clientNum = ent - g_entities;
+	gclient_t    *client   = ent->client;
+	char         arg[MAX_TOKEN_CHARS];
+	trTeleport_t *t;
+	vec3_t       angles;
+	int          number, i;
+
+	if (trap_Argc() < 2)
+	{
+		trap_SendServerCommand(clientNum, "print \"usage: straferun <number>, see /straferuns\n\"");
+		return;
+	}
+
+	trap_Argv(1, arg, sizeof(arg));
+	number = Q_atoi(arg);
+
+	for (i = 0; i < tr.numRuns; i++)
+	{
+		if (tr.runs[i].number == number)
+		{
+			break;
+		}
+	}
+
+	if (!arg[0] || !Q_isnumeric(arg[0]) || i == tr.numRuns)
+	{
+		trap_SendServerCommand(clientNum, va("print \"No strafe run %s on this map, see /straferuns\n\"", arg));
+		return;
+	}
+
+	if (client->sess.sessionTeam == TEAM_SPECTATOR)
+	{
+		trap_SendServerCommand(clientNum, "print \"Join a team to do strafe runs.\n\"");
+		return;
+	}
+
+	if (client->ps.pm_type == PM_DEAD || client->ps.stats[STAT_HEALTH] <= 0 || (client->ps.pm_flags & PMF_LIMBO))
+	{
+		trap_SendServerCommand(clientNum, "print \"You can't select a strafe run while dead.\n\"");
+		return;
+	}
+
+	G_Timerun_ClientReset(ent, "new run selected");
+	tr.clients[clientNum].run = i;
+
+	t = &tr.teleports[tr.runs[i].teleport];
+	VectorSet(angles, 0, t->yaw, 0);
+	TeleportPlayer(ent, t->origin, angles);
+
+	VectorClear(client->ps.velocity);
+	client->ps.stats[STAT_HEALTH]      = ent->health = client->ps.stats[STAT_MAX_HEALTH];
+	client->ps.stats[STAT_SPRINTTIME]  = (int)SPRINTTIME;
+	client->pmext.sprintTime           = (int)SPRINTTIME;
+
+	trap_SendServerCommand(clientNum, va("sj_select %d \"%s\"", tr.runs[i].number, tr.runs[i].name));
+	trap_SendServerCommand(clientNum, va("cpm \"^7Run ^3%d. %s^7 selected: enter the start zone\n\"", tr.runs[i].number, tr.runs[i].name));
 }

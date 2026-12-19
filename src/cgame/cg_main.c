@@ -2270,6 +2270,8 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum, qbo
 
 	CG_InitConsoleCommands();
 
+	CG_StrafeJump_Init();
+
 	// moved this up so it's initialized for the loading screen
 	CG_LoadHudMenu();      // load new hud stuff
 	CG_AssetCache();

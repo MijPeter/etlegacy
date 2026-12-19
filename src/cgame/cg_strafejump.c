@@ -30,7 +30,8 @@
  */
 /**
  * @file cg_strafejump.c
- * @brief Strafe jumping training helpers: jump speeds and strafe accuracy.
+ * @brief Strafe jumping training helpers: jump speeds, strafe accuracy and
+ * the strafe run timer.
  */
 
 #include "cg_local.h"
@@ -81,6 +82,26 @@ typedef struct
 } strafeJumpData_t;
 
 static strafeJumpData_t sj;
+
+typedef enum
+{
+	SR_NONE,     ///< no run selected
+	SR_READY,    ///< selected, waiting for the start zone
+	SR_RUNNING,
+	SR_FINISHED,
+} strafeRunState_t;
+
+/**
+ * @brief The selected strafe run, as the server reports it
+ */
+static struct
+{
+	strafeRunState_t state;
+	int number;
+	char name[MAX_QPATH];
+	double startTime; ///< command time of the start, ms
+	double time;      ///< final time, ms
+} sr;
 
 /**
  * @brief Forget the recorded jumps
@@ -667,4 +688,118 @@ void CG_DrawStrafeAccuracy(hudComponent_t *comp)
 	value = acc < 0 ? "-" : va("%.1f%%", acc);
 
 	CG_DrawCompText(comp, comp->style & 1 ? va("Accuracy %s", value) : value, comp->colorMain, comp->styleText, &cgs.media.limboFont1);
+}
+
+/**
+ * @brief Clears everything on (re)initialization of cgame
+ */
+void CG_StrafeJump_Init(void)
+{
+	Com_Memset(&sj, 0, sizeof(sj));
+	Com_Memset(&sr, 0, sizeof(sr));
+}
+
+/**
+ * @brief A fresh start for jump speeds and accuracy (run selected or started)
+ */
+static void CG_StrafeJump_ResetAll(void)
+{
+	CG_ResetJumpSpeeds();
+	CG_ResetStrafeAccuracy();
+	Com_Memset(&sj.sinceJump, 0, sizeof(sj.sinceJump));
+}
+
+/**
+ * @brief Strafe run events from the server (g_timerun.c)
+ * @return qtrue if the command was one of them
+ */
+qboolean CG_StrafeJump_ServerCommand(const char *cmd)
+{
+	if (!Q_stricmp(cmd, "sj_select"))
+	{
+		// sj_select <number> "<name>": selected and teleported
+		sr.state  = SR_READY;
+		sr.number = Q_atoi(CG_Argv(1));
+		Q_strncpyz(sr.name, CG_Argv(2), sizeof(sr.name));
+		CG_StrafeJump_ResetAll();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "sj_start"))
+	{
+		// sj_start <command time ms>
+		sr.state     = SR_RUNNING;
+		sr.startTime = Q_atof(CG_Argv(1));
+		CG_StrafeJump_ResetAll();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "sj_finish"))
+	{
+		// sj_finish <run time ms>
+		sr.state = SR_FINISHED;
+		sr.time  = Q_atof(CG_Argv(1));
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "sj_cancel"))
+	{
+		if (sr.state != SR_NONE)
+		{
+			sr.state = SR_READY;
+		}
+		return qtrue;
+	}
+
+	return qfalse;
+}
+
+/**
+ * @brief Formats a time in ms as m:ss.mmm
+ */
+static const char *CG_StrafeRunFormatTime(double ms)
+{
+	int t = (int)(ms + 0.5);
+
+	return va("%d:%02d.%03d", t / 60000, (t / 1000) % 60, t % 1000);
+}
+
+/**
+ * @brief HUD component: the selected strafe run and its timer. Grey while
+ * waiting for the start zone, running while the run is on, green when
+ * finished. Style 1 hides the run name.
+ * @param[in] comp
+ */
+void CG_DrawStrafeRunTimer(hudComponent_t *comp)
+{
+	const char *color;
+	const char *time;
+
+	switch (sr.state)
+	{
+	case SR_READY:
+		color = S_COLOR_MDGREY;
+		time  = CG_StrafeRunFormatTime(0);
+		break;
+	case SR_RUNNING:
+		// command time, like the server's timer, so it runs smoothly with prediction
+		color = "";
+		time  = CG_StrafeRunFormatTime(MAX(0, cg.predictedPlayerState.commandTime - sr.startTime));
+		break;
+	case SR_FINISHED:
+		color = S_COLOR_GREEN;
+		time  = CG_StrafeRunFormatTime(sr.time);
+		break;
+	default:
+		return;
+	}
+
+	if (comp->style & 1)
+	{
+		CG_DrawCompText(comp, va("%s%s", color, time), comp->colorMain, comp->styleText, &cgs.media.limboFont1);
+	}
+	else
+	{
+		CG_DrawCompMultilineText(comp, va("%d. %s\n%s%s", sr.number, sr.name, color, time), comp->colorMain, comp->alignText, comp->styleText, &cgs.media.limboFont1);
+	}
 }

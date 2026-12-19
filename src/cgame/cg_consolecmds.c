@@ -3795,6 +3795,8 @@ static const char *gameCommand[] =
 	"speclock",
 	//   "speconly",
 	"specunlock",
+	"straferun",
+	"straferuns",
 	"statsall",
 	"statsdump",
 	"stoprecord",

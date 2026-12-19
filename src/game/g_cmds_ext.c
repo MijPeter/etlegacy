@@ -152,6 +152,8 @@ static const cmd_reference_t aCommandInfo[] =
 	{ "setspawnpt",     CMD_USAGE_NO_INTERMISSION,   qtrue,       qfalse, Cmd_SetSpawnPoint_f,                 " [majorSpawn] [minorSpawn]:^7 Select a spawn point"                                         },
 	{ "sgstats",        CMD_USAGE_ANY_TIME,          qtrue,       qfalse, Cmd_sgStats_f,                       ""                                                                                           },
 
+	{ "straferun",      CMD_USAGE_NO_INTERMISSION,   qtrue,       qfalse, Cmd_Straferun_f,                     " <number>:^7 Select a strafe run and teleport to it"                                        },
+	{ "straferuns",     CMD_USAGE_ANY_TIME,          qtrue,       qfalse, Cmd_Straferuns_f,                    ":^7 List the strafe runs of this map"                                                       },
 	{ "showstats",      CMD_USAGE_ANY_TIME,          qtrue,       qfalse, G_PrintAccuracyLog,                  ":^7 Shows weapon accuracy stats"                                                            },
 	{ "specinvite",     CMD_USAGE_ANY_TIME,          qtrue,       qtrue,  G_specinvite_cmd,                    ":^7 Invites a player to spectate a speclock'ed team"                                        },
 	{ "specuninvite",   CMD_USAGE_ANY_TIME,          qtrue,       qtrue,  G_specuninvite_cmd,                  ":^7 Uninvites a spectator of a speclock'ed team"                                            },

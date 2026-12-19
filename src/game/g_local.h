@@ -1917,6 +1917,8 @@ void Svcmd_GameMem_f(void);
 void G_Timerun_Init(void);
 void G_Timerun_ClientThink(gentity_t *ent);
 void G_Timerun_ClientReset(gentity_t *ent, const char *reason);
+void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value);
+void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value);
 
 // g_session.c
 qboolean G_ReadSessionData(gclient_t *client);

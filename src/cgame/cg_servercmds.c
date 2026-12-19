@@ -3130,6 +3130,11 @@ static void CG_ServerCommand(void)
 		return;
 	}
 
+	if (CG_StrafeJump_ServerCommand(cmd))
+	{
+		return;
+	}
+
 	hash = BG_StringHashValue(cmd);
 	switch (hash)
 	{
