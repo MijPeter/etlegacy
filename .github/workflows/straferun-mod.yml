@@ -9,6 +9,8 @@
 #   straferun_<version>.pk3     goes into the server's straferun/ folder,
 #                                clients download it from the server
 #   straferun-server-<ver>.zip  the pk3 plus the server libraries (qagame)
+# and the game server image ghcr.io/<owner>/straferun-server, tagged with the
+# version and "latest" (misc/straferun-server/Dockerfile).
 name: Straferun mod
 
 on:
@@ -65,7 +67,8 @@ jobs:
           - name: lnx64
             os: *ubuntu
             lib: .so
-            build: misc/docker-ci.sh run lnx-build ./easybuild.sh build -64 -ninja -mod
+            # -server: the mod and etlded, which goes into the server image
+            build: misc/docker-ci.sh run lnx-build ./easybuild.sh build -64 -ninja -server
           - name: osx
             os: macos-15
             lib: _mac
@@ -105,6 +108,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'lnx64'
+        with:
+          name: lnx64-server
+          path: build/etlded*
+          if-no-files-found: error
+          retention-days: 1
+
   merge:
     needs: [version, build]
     runs-on: *ubuntu
@@ -132,3 +143,57 @@ jobs:
             ${{ env.MOD }}_*.pk3
             ${{ env.MOD }}-server-*.zip
           if-no-files-found: error
+
+  # The game server image, from the merged pk3, the Linux qagame and etlded.
+  image:
+    needs: [version, merge]
+    runs-on: *ubuntu
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.MOD }}-mod
+          path: mod
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: lnx64-mod
+          path: lnx64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: lnx64-server
+          path: server
+
+      - name: Fill the build context
+        run: |
+          ctx=misc/straferun-server
+          mkdir -p "$ctx/$MOD"
+          cp mod/${MOD}_*.pk3 lnx64/qagame*.so "$ctx/$MOD/"
+          cp server/etlded* "$ctx/etlded"
+          chmod 755 "$ctx/etlded"
+          ls -laR "$ctx"
+          # image names are lower case
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${MOD}-server" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: misc/straferun-server
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ needs.version.outputs.describe }}
+            ${{ env.IMAGE }}:latest
