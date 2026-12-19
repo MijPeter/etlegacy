@@ -2734,6 +2734,8 @@ void CG_DrawActiveFrame(int serverTime, qboolean demoPlayback)
 
 			DEBUGTIME
 
+			CG_StrafeRun_AddToScene();
+
 			CG_AddLocalEntities(qtrue);
 
 			DEBUGTIME

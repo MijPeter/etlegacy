@@ -4502,10 +4502,12 @@ void CG_StrafeJump_Frame(void);
 void CG_ResetJumpSpeeds_f(void);
 void CG_DrawJumpSpeeds(hudComponent_t *comp);
 void CG_ResetStrafeAccuracy_f(void);
+void CG_StrafeRunDebug_f(void);
 void CG_DrawStrafeAccuracy(hudComponent_t *comp);
 void CG_StrafeJump_Init(void);
 qboolean CG_StrafeJump_ServerCommand(const char *cmd);
 void CG_DrawStrafeRunTimer(hudComponent_t *comp);
+void CG_StrafeRun_AddToScene(void);
 
 void CG_DrawCompText(hudComponent_t *comp, const char *str, vec4_t color, int fontStyle, fontHelper_t *font);
 void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t color, int align, int fontStyle, fontHelper_t *font);

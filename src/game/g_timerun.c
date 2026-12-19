@@ -38,8 +38,8 @@
  *
  * Players pick a run with /straferun <number>, which teleports them to its
  * spot; /straferuns lists them. The client is told about the run with
- * sj_select, sj_start, sj_finish and sj_cancel server commands, for its
- * HUD timer.
+ * sj_select, sj_zone, sj_start, sj_checkpoint, sj_finish and sj_cancel
+ * server commands, for its HUD timer and markers.
  *
  * The timer starts when the player enters a start zone. Each user command's
  * movement is swept against the zones, so a fast player can't skip a zone
@@ -644,6 +644,29 @@ void G_Timerun_ClientThink(gentity_t *ent)
 }
 
 /**
+ * @brief Sends the zones of a run to its client, after sj_select, for the
+ * markers and debug boxes: sj_zone <s|c|f> <mins> <maxs>, checkpoints in order
+ */
+static void G_Timerun_SendZones(int clientNum, const trRun_t *run)
+{
+	const int  *lists[3] = { run->starts, run->checkpoints, run->finishes };
+	const int  counts[3] = { run->numStarts, run->numCheckpoints, run->numFinishes };
+	const char roles[3]  = { 's', 'c', 'f' };
+	int        l, i;
+
+	for (l = 0; l < 3; l++)
+	{
+		for (i = 0; i < counts[l]; i++)
+		{
+			const trZone_t *z = &tr.zones[lists[l][i]];
+
+			trap_SendServerCommand(clientNum, va("sj_zone %c %.0f %.0f %.0f %.0f %.0f %.0f", roles[l],
+			                                     z->mins[0], z->mins[1], z->mins[2], z->maxs[0], z->maxs[1], z->maxs[2]));
+		}
+	}
+}
+
+/**
  * @brief /straferuns: lists the runs of the map
  */
 void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value)
@@ -730,5 +753,6 @@ void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
 	client->pmext.sprintTime           = (int)SPRINTTIME;
 
 	trap_SendServerCommand(clientNum, va("sj_select %d \"%s\"", tr.runs[i].number, tr.runs[i].name));
+	G_Timerun_SendZones(clientNum, &tr.runs[i]);
 	trap_SendServerCommand(clientNum, va("cpm \"^7Run ^3%d. %s^7 selected: enter the start zone\n\"", tr.runs[i].number, tr.runs[i].name));
 }

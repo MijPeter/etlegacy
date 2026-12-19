@@ -30,8 +30,8 @@
  */
 /**
  * @file cg_strafejump.c
- * @brief Strafe jumping training helpers: jump speeds, strafe accuracy and
- * the strafe run timer.
+ * @brief Strafe jumping training helpers: jump speeds, strafe accuracy, the
+ * strafe run timer and the run's markers in the world.
  */
 
 #include "cg_local.h"
@@ -84,6 +84,19 @@ typedef struct
 static strafeJumpData_t sj;
 
 #define SR_MAX_SPLITS       32    ///< checkpoints, TR_MAX_CHECKPOINTS in g_timerun.c
+#define SR_MAX_ENDS         8     ///< start or finish zones, TR_MAX_RUN_ZONES in g_timerun.c
+#define SR_MARKER_HEIGHT    48.f  ///< diamond center above the floor of its zone
+#define SR_MARKER_HALF_H    14.f  ///< diamond half height
+#define SR_MARKER_HALF_W    9.f   ///< diamond half width
+
+/**
+ * @brief A zone of the selected run
+ */
+typedef struct
+{
+	vec3_t mins, maxs;
+	vec3_t marker; ///< where its diamond floats
+} srZone_t;
 #define SR_CHECKPOINT_SCALE 0.8f  ///< checkpoint lines are drawn this much smaller than the timer
 
 typedef enum
@@ -108,7 +121,20 @@ static struct
 	int numSplits;
 	char finishDiff[32];              ///< the finish's diff to the best run, colored; empty if none
 	const char *finishColor;          ///< of the finish time: green faster than the best, red slower, else white
+
+	srZone_t starts[SR_MAX_ENDS];
+	int numStarts;
+	srZone_t checkpoints[SR_MAX_SPLITS];
+	int numCheckpoints;
+	srZone_t finishes[SR_MAX_ENDS];
+	int numFinishes;
 } sr;
+
+static qhandle_t srMarkerShader;
+
+static const vec4_t srStartColor      = { 1.f, 1.f, 1.f, 0.8f };
+static const vec4_t srCheckpointColor = { 0.25f, 0.5f, 1.f, 0.8f };
+static const vec4_t srFinishColor     = { 0.2f, 1.f, 0.2f, 0.8f };
 
 /**
  * @brief Forget the recorded jumps
@@ -133,6 +159,17 @@ static void CG_ResetStrafeAccuracy(void)
 {
 	Com_Memset(&sj.total, 0, sizeof(sj.total));
 	sj.oldSpeed = 0;
+}
+
+/**
+ * @brief Console command straferun_debug: toggles the selected run's zone
+ * boxes (cg_strafeRunDebug)
+ */
+void CG_StrafeRunDebug_f(void)
+{
+	trap_Cvar_Set("cg_strafeRunDebug", cg_strafeRunDebug.integer ? "0" : "1");
+	// the vmCvar updates next frame, so it still holds the old value here
+	CG_Printf("Strafe run zone boxes %s\n", cg_strafeRunDebug.integer ? "off" : "on");
 }
 
 /**
@@ -704,6 +741,40 @@ void CG_StrafeJump_Init(void)
 {
 	Com_Memset(&sj, 0, sizeof(sj));
 	Com_Memset(&sr, 0, sizeof(sr));
+
+	srMarkerShader = trap_R_RegisterShader("strafejump/marker");
+}
+
+/**
+ * @brief Stores a zone of the selected run and places its marker: above
+ * the middle of the zone, SR_MARKER_HEIGHT over the floor found inside it,
+ * kept inside the zone
+ */
+static void CG_StrafeRunAddZone(srZone_t *zone, const vec3_t mins, const vec3_t maxs)
+{
+	trace_t trace;
+	vec3_t  top, bottom;
+
+	VectorCopy(mins, zone->mins);
+	VectorCopy(maxs, zone->maxs);
+
+	VectorSet(top, (mins[0] + maxs[0]) * .5f, (mins[1] + maxs[1]) * .5f, maxs[2] - 1);
+	VectorSet(bottom, top[0], top[1], mins[2]);
+	CG_Trace(&trace, top, NULL, NULL, bottom, -1, MASK_PLAYERSOLID);
+
+	VectorCopy(top, zone->marker);
+
+	if (trace.startsolid || trace.allsolid)
+	{
+		zone->marker[2] = (mins[2] + maxs[2]) * .5f;
+	}
+	else
+	{
+		zone->marker[2] = trace.endpos[2] + SR_MARKER_HEIGHT;
+	}
+
+	zone->marker[2] = MIN(zone->marker[2], maxs[2] - SR_MARKER_HALF_H);
+	zone->marker[2] = MAX(zone->marker[2], mins[2] + SR_MARKER_HALF_H);
 }
 
 /**
@@ -791,8 +862,39 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 		sr.state   = SR_READY;
 		sr.number  = Q_atoi(CG_Argv(1));
 		CG_StrafeRunClearSplits();
+		sr.numStarts      = 0;
+		sr.numCheckpoints = 0;
+		sr.numFinishes    = 0;
 		Q_strncpyz(sr.name, CG_Argv(2), sizeof(sr.name));
 		CG_StrafeJump_ResetAll();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "sj_zone"))
+	{
+		// sj_zone <s|c|f> <mins> <maxs>, after sj_select
+		char   role = CG_Argv(1)[0];
+		vec3_t mins, maxs;
+		int    i;
+
+		for (i = 0; i < 3; i++)
+		{
+			mins[i] = Q_atof(CG_Argv(2 + i));
+			maxs[i] = Q_atof(CG_Argv(5 + i));
+		}
+
+		if (role == 's' && sr.numStarts < SR_MAX_ENDS)
+		{
+			CG_StrafeRunAddZone(&sr.starts[sr.numStarts++], mins, maxs);
+		}
+		else if (role == 'c' && sr.numCheckpoints < SR_MAX_SPLITS)
+		{
+			CG_StrafeRunAddZone(&sr.checkpoints[sr.numCheckpoints++], mins, maxs);
+		}
+		else if (role == 'f' && sr.numFinishes < SR_MAX_ENDS)
+		{
+			CG_StrafeRunAddZone(&sr.finishes[sr.numFinishes++], mins, maxs);
+		}
 		return qtrue;
 	}
 
@@ -941,5 +1043,152 @@ void CG_DrawStrafeRunTimer(hudComponent_t *comp)
 	for (i = (comp->style & 2) ? 0 : MAX(0, sr.numSplits - 1); i < sr.numSplits; i++)
 	{
 		CG_StrafeRunDrawLine(comp, &y, sr.splits[i], scale * SR_CHECKPOINT_SCALE);
+	}
+}
+
+/**
+ * @brief Adds one triangle of a diamond
+ */
+static void CG_StrafeRunAddTriangle(const vec3_t a, const vec3_t b, const vec3_t c, const vec4_t color, float shade)
+{
+	polyVert_t verts[3];
+	int        i;
+
+	VectorCopy(a, verts[0].xyz);
+	VectorCopy(b, verts[1].xyz);
+	VectorCopy(c, verts[2].xyz);
+
+	for (i = 0; i < 3; i++)
+	{
+		verts[i].st[0]       = 0;
+		verts[i].st[1]       = 0;
+		verts[i].modulate[0] = (byte)(color[0] * shade * 255);
+		verts[i].modulate[1] = (byte)(color[1] * shade * 255);
+		verts[i].modulate[2] = (byte)(color[2] * shade * 255);
+		verts[i].modulate[3] = (byte)(color[3] * 255);
+	}
+
+	trap_R_AddPolyToScene(srMarkerShader, 3, verts);
+}
+
+/**
+ * @brief A slowly spinning, bobbing diamond (octahedron), faces shaded so
+ * it reads as 3D
+ */
+static void CG_StrafeRunDrawDiamond(const vec3_t origin, const vec4_t color)
+{
+	vec3_t center, top, bottom, ring[4];
+	float  yaw = DEG2RAD(cg.time * 0.09f);
+	int    i;
+
+	if (!trap_R_inPVS(cg.refdef_current->vieworg, origin))
+	{
+		return;
+	}
+
+	VectorCopy(origin, center);
+	center[2] += sin(cg.time * 0.004f) * 3.f;
+
+	VectorCopy(center, top);
+	top[2] += SR_MARKER_HALF_H;
+	VectorCopy(center, bottom);
+	bottom[2] -= SR_MARKER_HALF_H;
+
+	for (i = 0; i < 4; i++)
+	{
+		float a = yaw + i * (M_PI / 2.f);
+
+		VectorSet(ring[i], center[0] + cos(a) * SR_MARKER_HALF_W, center[1] + sin(a) * SR_MARKER_HALF_W, center[2]);
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		float shade = (i & 1) ? 0.75f : 1.f;
+
+		CG_StrafeRunAddTriangle(top, ring[i], ring[(i + 1) % 4], color, shade);
+		CG_StrafeRunAddTriangle(bottom, ring[i], ring[(i + 1) % 4], color, shade * 0.6f);
+	}
+}
+
+/**
+ * @brief The 12 edges of a zone
+ */
+static void CG_StrafeRunDrawBox(const srZone_t *zone, const vec4_t color)
+{
+	vec3_t corners[8];
+	int    i;
+
+	for (i = 0; i < 8; i++)
+	{
+		corners[i][0] = (i & 1) ? zone->maxs[0] : zone->mins[0];
+		corners[i][1] = (i & 2) ? zone->maxs[1] : zone->mins[1];
+		corners[i][2] = (i & 4) ? zone->maxs[2] : zone->mins[2];
+	}
+
+	for (i = 0; i < 8; i++)
+	{
+		// connect each corner with the ones differing in one axis, once
+		if (!(i & 1))
+		{
+			CG_DrawLine(corners[i], corners[i | 1], 2.f, color, srMarkerShader);
+		}
+		if (!(i & 2))
+		{
+			CG_DrawLine(corners[i], corners[i | 2], 2.f, color, srMarkerShader);
+		}
+		if (!(i & 4))
+		{
+			CG_DrawLine(corners[i], corners[i | 4], 2.f, color, srMarkerShader);
+		}
+	}
+}
+
+/**
+ * @brief Adds the selected run's markers to the scene: a white diamond for
+ * its start zones (above the first), a blue one per checkpoint and a green
+ * one for its finish zones (above the first). During a run, the start and
+ * the checkpoints already reached are hidden. With cg_strafeRunDebug
+ * (straferun_debug) the
+ * run's zone boxes are drawn too, in the same colors.
+ */
+void CG_StrafeRun_AddToScene(void)
+{
+	qboolean running = sr.state == SR_RUNNING;
+	int      i;
+
+	if (sr.state == SR_NONE)
+	{
+		return;
+	}
+
+	if (sr.numStarts && !running)
+	{
+		CG_StrafeRunDrawDiamond(sr.starts[0].marker, srStartColor);
+	}
+
+	for (i = running ? sr.numSplits : 0; i < sr.numCheckpoints; i++)
+	{
+		CG_StrafeRunDrawDiamond(sr.checkpoints[i].marker, srCheckpointColor);
+	}
+
+	if (sr.numFinishes)
+	{
+		CG_StrafeRunDrawDiamond(sr.finishes[0].marker, srFinishColor);
+	}
+
+	if (cg_strafeRunDebug.integer)
+	{
+		for (i = 0; i < sr.numStarts; i++)
+		{
+			CG_StrafeRunDrawBox(&sr.starts[i], srStartColor);
+		}
+		for (i = 0; i < sr.numCheckpoints; i++)
+		{
+			CG_StrafeRunDrawBox(&sr.checkpoints[i], srCheckpointColor);
+		}
+		for (i = 0; i < sr.numFinishes; i++)
+		{
+			CG_StrafeRunDrawBox(&sr.finishes[i], srFinishColor);
+		}
 	}
 }

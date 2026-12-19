@@ -3670,6 +3670,7 @@ static consoleCommand_t commands[] =
 	{ "resetmaxspeed",          CG_ResetMaxSpeed_f           },
 	{ "resetjumpspeeds",        CG_ResetJumpSpeeds_f         },
 	{ "resetstrafeaccuracy",    CG_ResetStrafeAccuracy_f     },
+	{ "straferun_debug",        CG_StrafeRunDebug_f          },
 	{ "listspawnpt",            CG_ListSpawnPoints_f         },
 	{ "setspawnpt",             CG_SetSpawnPoint_f           },
 	{ "setclosestspawnpt",      CG_SetClosestSpawn_f         },

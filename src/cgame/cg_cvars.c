@@ -289,6 +289,7 @@ vmCvar_t cg_customFont1;
 vmCvar_t cg_customFont2;
 
 vmCvar_t cg_drawSpawnpoints;
+vmCvar_t cg_strafeRunDebug;
 
 vmCvar_t cg_useCvarCrosshair;
 vmCvar_t cg_crosshairSize;
@@ -604,6 +605,7 @@ static cvarTable_t cvarTable[] =
 	{ &cg_drawAirstrikePlanes,                "cg_drawAirstrikePlanes",                "1",           CVAR_ARCHIVE,                 0 },
 
 	{ &cg_drawSpawnpoints,                    "cg_drawSpawnpoints",                    "0",           CVAR_ARCHIVE,                 0 },
+	{ &cg_strafeRunDebug,                     "cg_strafeRunDebug",                     "0",           CVAR_ARCHIVE,                 0 },
 
 	{ &cg_useCvarCrosshair,                   "cg_useCvarCrosshair",                   "1",           CVAR_ARCHIVE,                 0 },
 	{ &cg_crosshairSize,                      "cg_crosshairSize",                      "48",          CVAR_ARCHIVE,                 0 },
