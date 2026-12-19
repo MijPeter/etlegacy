@@ -830,30 +830,31 @@ def _member_arch(member):
 # Paths are rooted at ./dist/, or the directory supplied to any subcommand.
 # Each * matches one path component, so build trees are not included.
 DIST_FILTERS = [
-    # Linux engines, dynamic renderers and mod libraries.
+    # Linux engines, dynamic renderers and mod libraries. The mod folder is
+    # matched by *, as it's named after MODNAME.
     "lnx*/etl.*",
     "lnx*/etlded.*",
     "lnx*/librenderer_*.so",
-    "lnx*/legacy/cgame.mp.*.so",
-    "lnx*/legacy/qagame.mp.*.so",
-    "lnx*/legacy/tvgame.mp.*.so",
-    "lnx*/legacy/ui.mp.*.so",
+    "lnx*/*/cgame.mp.*.so",
+    "lnx*/*/qagame.mp.*.so",
+    "lnx*/*/tvgame.mp.*.so",
+    "lnx*/*/ui.mp.*.so",
     # Windows executables and DLLs, excluding installers and import libraries.
     "win*/etl.exe",
     "win*/etlded.exe",
     "win*/renderer_*.dll",
-    "win*/legacy/cgame_mp_*.dll",
-    "win*/legacy/qagame_mp_*.dll",
-    "win*/legacy/tvgame_mp_*.dll",
-    "win*/legacy/ui_mp_*.dll",
+    "win*/*/cgame_mp_*.dll",
+    "win*/*/qagame_mp_*.dll",
+    "win*/*/tvgame_mp_*.dll",
+    "win*/*/ui_mp_*.dll",
     # macOS build outputs, including the client inside its app bundle.
     "osx/ET Legacy.app/Contents/MacOS/ET Legacy",
     "osx/etlded",
     "osx/librenderer_*_mac",
-    "osx/legacy/cgame_mac",
-    "osx/legacy/qagame_mac",
-    "osx/legacy/tvgame_mac",
-    "osx/legacy/ui_mac",
+    "osx/*/cgame_mac",
+    "osx/*/qagame_mac",
+    "osx/*/tvgame_mac",
+    "osx/*/ui_mac",
     # Android libraries extracted from the APK, grouped by ABI.
     "android/lib/*/libetl.so",
     "android/lib/*/libcgame.mp.android.*.so",

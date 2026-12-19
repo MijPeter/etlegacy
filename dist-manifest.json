@@ -152,7 +152,7 @@
             "interpreter": "/lib/ld-linux-aarch64.so.1",
             "min-kernel": "3.7.0"
         },
-        "lnx-aarch64/legacy/cgame.mp.aarch64.so": {
+        "lnx-aarch64/straferun/cgame.mp.aarch64.so": {
             "format": "elf",
             "arch": "arm64",
             "needs": [
@@ -165,7 +165,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx-aarch64/legacy/qagame.mp.aarch64.so": {
+        "lnx-aarch64/straferun/qagame.mp.aarch64.so": {
             "format": "elf",
             "arch": "arm64",
             "needs": [
@@ -184,7 +184,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx-aarch64/legacy/tvgame.mp.aarch64.so": {
+        "lnx-aarch64/straferun/tvgame.mp.aarch64.so": {
             "format": "elf",
             "arch": "arm64",
             "needs": [
@@ -198,7 +198,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx-aarch64/legacy/ui.mp.aarch64.so": {
+        "lnx-aarch64/straferun/ui.mp.aarch64.so": {
             "format": "elf",
             "arch": "arm64",
             "needs": [
@@ -270,7 +270,7 @@
             "interpreter": "/lib/ld-linux.so.2",
             "min-kernel": "3.2.0"
         },
-        "lnx32/legacy/cgame.mp.i386.so": {
+        "lnx32/straferun/cgame.mp.i386.so": {
             "format": "elf",
             "arch": "x86",
             "needs": [
@@ -283,7 +283,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx32/legacy/qagame.mp.i386.so": {
+        "lnx32/straferun/qagame.mp.i386.so": {
             "format": "elf",
             "arch": "x86",
             "needs": [
@@ -302,7 +302,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx32/legacy/tvgame.mp.i386.so": {
+        "lnx32/straferun/tvgame.mp.i386.so": {
             "format": "elf",
             "arch": "x86",
             "needs": [
@@ -316,7 +316,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx32/legacy/ui.mp.i386.so": {
+        "lnx32/straferun/ui.mp.i386.so": {
             "format": "elf",
             "arch": "x86",
             "needs": [
@@ -389,7 +389,7 @@
             "interpreter": "/lib64/ld-linux-x86-64.so.2",
             "min-kernel": "3.2.0"
         },
-        "lnx64/legacy/cgame.mp.x86_64.so": {
+        "lnx64/straferun/cgame.mp.x86_64.so": {
             "format": "elf",
             "arch": "x86-64",
             "needs": [
@@ -402,7 +402,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx64/legacy/qagame.mp.x86_64.so": {
+        "lnx64/straferun/qagame.mp.x86_64.so": {
             "format": "elf",
             "arch": "x86-64",
             "needs": [
@@ -421,7 +421,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx64/legacy/tvgame.mp.x86_64.so": {
+        "lnx64/straferun/tvgame.mp.x86_64.so": {
             "format": "elf",
             "arch": "x86-64",
             "needs": [
@@ -435,7 +435,7 @@
             "runpath": [],
             "interpreter": null
         },
-        "lnx64/legacy/ui.mp.x86_64.so": {
+        "lnx64/straferun/ui.mp.x86_64.so": {
             "format": "elf",
             "arch": "x86-64",
             "needs": [
@@ -659,7 +659,7 @@
                 }
             }
         },
-        "osx/legacy/cgame_mac": {
+        "osx/straferun/cgame_mac": {
             "format": "macho-universal",
             "arch": [
                 "arm64",
@@ -694,7 +694,7 @@
                 }
             }
         },
-        "osx/legacy/qagame_mac": {
+        "osx/straferun/qagame_mac": {
             "format": "macho-universal",
             "arch": [
                 "arm64",
@@ -729,7 +729,7 @@
                 }
             }
         },
-        "osx/legacy/tvgame_mac": {
+        "osx/straferun/tvgame_mac": {
             "format": "macho-universal",
             "arch": [
                 "arm64",
@@ -764,7 +764,7 @@
                 }
             }
         },
-        "osx/legacy/ui_mac": {
+        "osx/straferun/ui_mac": {
             "format": "macho-universal",
             "arch": [
                 "arm64",
@@ -1659,7 +1659,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win/legacy/cgame_mp_x86.dll": {
+        "win/straferun/cgame_mp_x86.dll": {
             "format": "pe",
             "arch": "x86",
             "needs": [
@@ -1743,7 +1743,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win/legacy/qagame_mp_x86.dll": {
+        "win/straferun/qagame_mp_x86.dll": {
             "format": "pe",
             "arch": "x86",
             "needs": [
@@ -1891,7 +1891,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win/legacy/tvgame_mp_x86.dll": {
+        "win/straferun/tvgame_mp_x86.dll": {
             "format": "pe",
             "arch": "x86",
             "needs": [
@@ -2038,7 +2038,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win/legacy/ui_mp_x86.dll": {
+        "win/straferun/ui_mp_x86.dll": {
             "format": "pe",
             "arch": "x86",
             "needs": [
@@ -3179,7 +3179,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win64/legacy/cgame_mp_x64.dll": {
+        "win64/straferun/cgame_mp_x64.dll": {
             "format": "pe",
             "arch": "x86-64",
             "needs": [
@@ -3266,7 +3266,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win64/legacy/qagame_mp_x64.dll": {
+        "win64/straferun/qagame_mp_x64.dll": {
             "format": "pe",
             "arch": "x86-64",
             "needs": [
@@ -3419,7 +3419,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win64/legacy/tvgame_mp_x64.dll": {
+        "win64/straferun/tvgame_mp_x64.dll": {
             "format": "pe",
             "arch": "x86-64",
             "needs": [
@@ -3570,7 +3570,7 @@
             "min-os": "6.0",
             "subsystem-version": "6.0"
         },
-        "win64/legacy/ui_mp_x64.dll": {
+        "win64/straferun/ui_mp_x64.dll": {
             "format": "pe",
             "arch": "x86-64",
             "needs": [
