@@ -4205,7 +4205,7 @@ typedef struct
  * NOTE : Keep this in sync with the concrete HUD component members in
  * hudStucture_t and the non-alias entries in hudComponentFields[].
  */
-#define HUD_COMPONENTS_NUM 63
+#define HUD_COMPONENTS_NUM 64
 
 #define NUM_PM_STACK 4 ///< Number of popup message stacks, drives the popupmessages[] array size
 
@@ -4302,6 +4302,7 @@ typedef struct hudStructure_s
 	hudComponent_t snapshot;
 	hudComponent_t ping;
 	hudComponent_t speed;
+	hudComponent_t jumpspeeds;
 	hudComponent_t lagometer;
 	hudComponent_t disconnect;
 	hudComponent_t chat;
@@ -4493,6 +4494,11 @@ extern const hudComponentMembersFields_t hudComponentMembersFields[];
  */
 #define HUDF_ARR(x, i) #x#i, offsetof(hudStucture_t, x[i - 1]), qfalse
 extern const hudComponentFields_t hudComponentFields[];
+
+// cg_strafejump.c
+void CG_StrafeJump_Frame(void);
+void CG_ResetJumpSpeeds_f(void);
+void CG_DrawJumpSpeeds(hudComponent_t *comp);
 
 void CG_DrawCompText(hudComponent_t *comp, const char *str, vec4_t color, int fontStyle, fontHelper_t *font);
 void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t color, int align, int fontStyle, fontHelper_t *font);

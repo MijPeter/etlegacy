@@ -3668,6 +3668,7 @@ static consoleCommand_t commands[] =
 	// objective info list for mappers/scripters (and players? - we might extend it)
 	{ "oinfo",                  CG_PrintObjectiveInfo_f      },
 	{ "resetmaxspeed",          CG_ResetMaxSpeed_f           },
+	{ "resetjumpspeeds",        CG_ResetJumpSpeeds_f         },
 	{ "listspawnpt",            CG_ListSpawnPoints_f         },
 	{ "setspawnpt",             CG_SetSpawnPoint_f           },
 	{ "setclosestspawnpt",      CG_SetClosestSpawn_f         },

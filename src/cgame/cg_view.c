@@ -2613,6 +2613,8 @@ void CG_DrawActiveFrame(int serverTime, qboolean demoPlayback)
 	// update cg.predictedPlayerState
 	CG_PredictPlayerState();
 
+	CG_StrafeJump_Frame();
+
 	DEBUGTIME
 
 	CG_PlayAnnouncement();
