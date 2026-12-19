@@ -50,6 +50,7 @@
 #define SA_PRONESPEEDSCALE  0.21f ///< pm_proneSpeedScale
 #define SA_GROUND_SAMPLES   720   ///< directions tried per ground frame
 #define SA_GROUND_TOLERANCE 0.1f  ///< a ground frame within 10 % of the best is good
+#define SA_HISTORY          512   ///< scored frames remembered, over a second even at high fps, to split accuracy at server times
 
 /**
  * @brief Strafe accuracy score of a span of air frames
@@ -73,6 +74,13 @@ typedef struct
 
 	strafeAccuracy_t total;            ///< since the last reset, for the strafeaccuracy component
 	strafeAccuracy_t sinceJump;        ///< since the last jump, stored with the next one
+	strafeAccuracy_t segment;          ///< since the run's start or last checkpoint, see CG_StrafeRunCloseSegment
+	struct
+	{
+		int time;                      ///< commandTime at the end of the frame
+		float points;
+	} history[SA_HISTORY];             ///< the last scored frames, ring buffer
+	int historyCount;                  ///< frames ever added, the next slot is historyCount % SA_HISTORY
 	float oldSpeed;                    ///< speed on the previous scored frame
 	int lastCommandTime;               ///< the last physics frame scored
 
@@ -82,6 +90,31 @@ typedef struct
 } strafeJumpData_t;
 
 static strafeJumpData_t sj;
+
+/**
+ * @brief Score and frames of the remembered frames that ended after a time
+ */
+static strafeAccuracy_t CG_StrafeAccuracySince(int time)
+{
+	strafeAccuracy_t acc = { 0, 0 };
+	int              n   = MIN(sj.historyCount, SA_HISTORY);
+	int              i;
+
+	for (i = 1; i <= n; i++)
+	{
+		int slot = (sj.historyCount - i) % SA_HISTORY;
+
+		if (sj.history[slot].time <= time)
+		{
+			break; // older frames only from here
+		}
+
+		acc.score += sj.history[slot].points;
+		acc.frames++;
+	}
+
+	return acc;
+}
 
 #define SR_MAX_SPLITS       32    ///< checkpoints, TR_MAX_CHECKPOINTS in g_timerun.c
 #define SR_MAX_ENDS         8     ///< start or finish zones, TR_MAX_RUN_ZONES in g_timerun.c
@@ -118,7 +151,9 @@ static struct
 	double startTime; ///< command time of the start, ms
 	double time;      ///< final time, ms
 	char splits[SR_MAX_SPLITS][48]; ///< "cpN: time diff" of each checkpoint reached, only the diff colored
+	float splitAccuracy[SR_MAX_SPLITS]; ///< strafe accuracy from the previous checkpoint (or start) to this one, -1 if none
 	int numSplits;
+	float finishAccuracy;             ///< from the last checkpoint (or start) to the finish, -1 if none
 	char finishDiff[32];              ///< the finish's diff to the best run, colored; empty if none
 	const char *finishColor;          ///< of the finish time: green faster than the best, red slower, else white
 
@@ -131,6 +166,8 @@ static struct
 } sr;
 
 static qhandle_t srMarkerShader;
+static sfxHandle_t srStartSound;
+static sfxHandle_t srCheckpointSound; ///< also at the finish
 
 static const vec4_t srStartColor      = { 1.f, 1.f, 1.f, 0.8f };
 static const vec4_t srCheckpointColor = { 0.25f, 0.5f, 1.f, 0.8f };
@@ -594,6 +631,11 @@ static void CG_UpdateStrafeAccuracy(const playerState_t *ps)
 	sj.total.frames++;
 	sj.sinceJump.score += points;
 	sj.sinceJump.frames++;
+	sj.segment.score += points;
+	sj.segment.frames++;
+	sj.history[sj.historyCount % SA_HISTORY].time   = ps->commandTime;
+	sj.history[sj.historyCount % SA_HISTORY].points = points;
+	sj.historyCount++;
 	sj.oldSpeed = speed;
 }
 
@@ -742,7 +784,39 @@ void CG_StrafeJump_Init(void)
 	Com_Memset(&sj, 0, sizeof(sj));
 	Com_Memset(&sr, 0, sizeof(sr));
 
-	srMarkerShader = trap_R_RegisterShader("strafejump/marker");
+	srMarkerShader    = trap_R_RegisterShader("strafejump/marker");
+	srStartSound      = trap_S_RegisterSound("sound/menu/filter.wav", qfalse);
+	srCheckpointSound = trap_S_RegisterSound("sound/menu/select.wav", qfalse);
+}
+
+/**
+ * @brief Plays a run sound, unless cg_strafeRunSounds is off
+ */
+static void CG_StrafeRunSound(sfxHandle_t sfx)
+{
+	if (cg_strafeRunSounds.integer)
+	{
+		trap_S_StartLocalSound(sfx, CHAN_LOCAL_SOUND);
+	}
+}
+
+/**
+ * @brief Ends the accuracy segment at a checkpoint or the finish: the
+ * frames up to the server's crossing time belong to it, the later ones,
+ * scored before the message arrived, to the next segment
+ * @param[in] time ms since the run's start
+ * @return the segment's accuracy in percent, -1 if no frame was scored
+ */
+static float CG_StrafeRunCloseSegment(double time)
+{
+	strafeAccuracy_t after = CG_StrafeAccuracySince((int)floor(sr.startTime + time));
+	strafeAccuracy_t closed;
+
+	closed.score  = MAX(0, sj.segment.score - after.score);
+	closed.frames = MAX(0, sj.segment.frames - after.frames);
+	sj.segment    = after;
+
+	return CG_StrafeAccuracyPercent(&closed);
 }
 
 /**
@@ -832,12 +906,14 @@ static const char *CG_StrafeRunFormatDiff(const char *arg)
 static void CG_StrafeRunAddSplit(int number, double time, const char *diff)
 {
 	const char *d = CG_StrafeRunFormatDiff(diff);
+	float      accuracy = CG_StrafeRunCloseSegment(time);
 
 	if (sr.numSplits >= SR_MAX_SPLITS)
 	{
 		return;
 	}
 
+	sr.splitAccuracy[sr.numSplits] = accuracy;
 	Com_sprintf(sr.splits[sr.numSplits++], sizeof(sr.splits[0]), "cp%d: %s%s%s", number, CG_StrafeRunFormatTime(time), d[0] ? " " : "", d);
 }
 
@@ -846,8 +922,9 @@ static void CG_StrafeRunAddSplit(int number, double time, const char *diff)
  */
 static void CG_StrafeRunClearSplits(void)
 {
-	sr.numSplits     = 0;
-	sr.finishDiff[0] = '\0';
+	sr.numSplits      = 0;
+	sr.finishDiff[0]  = '\0';
+	sr.finishAccuracy = -1;
 }
 
 /**
@@ -905,6 +982,13 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 		sr.startTime = Q_atof(CG_Argv(1));
 		CG_StrafeRunClearSplits();
 		CG_StrafeJump_ResetAll();
+
+		// the message comes a ping late: count the frames since the start
+		sj.segment   = CG_StrafeAccuracySince((int)floor(sr.startTime));
+		sj.total     = sj.segment;
+		sj.sinceJump = sj.segment;
+
+		CG_StrafeRunSound(srStartSound);
 		return qtrue;
 	}
 
@@ -917,6 +1001,7 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 
 		Q_strncpyz(diff, CG_Argv(4), sizeof(diff));
 		CG_StrafeRunAddSplit(number, time, diff);
+		CG_StrafeRunSound(srCheckpointSound);
 		return qtrue;
 	}
 
@@ -929,6 +1014,8 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 		sr.time  = Q_atof(CG_Argv(1));
 		Q_strncpyz(diff, CG_Argv(2), sizeof(diff));
 		Q_strncpyz(sr.finishDiff, CG_StrafeRunFormatDiff(diff), sizeof(sr.finishDiff));
+		sr.finishAccuracy = CG_StrafeRunCloseSegment(sr.time);
+		CG_StrafeRunSound(srCheckpointSound);
 
 		// same rounding to the ms as the diff text
 		if (!diff[0] || (diff[0] == '-' && !diff[1]))
@@ -956,6 +1043,14 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 	return qfalse;
 }
 
+
+/**
+ * @brief " 87%" for a segment's strafe accuracy, uncolored, or " -" if none
+ */
+static const char *CG_StrafeRunFormatAccuracy(float accuracy)
+{
+	return accuracy < 0 ? S_COLOR_WHITE " -" : va(S_COLOR_WHITE " %.0f%%", accuracy);
+}
 
 /**
  * @brief Draws one line of the run timer, aligned like the component
@@ -997,7 +1092,9 @@ static void CG_StrafeRunDrawLine(hudComponent_t *comp, float *y, const char *str
  *
  * Below, in a smaller font, "cpN: time diff" for the last checkpoint
  * reached, or with style 2 for every checkpoint of the current run. Only
- * the diffs are colored. Style 1 hides the run name.
+ * the diffs are colored. Style 1 hides the run name. Style 4 adds the
+ * strafe accuracy of each segment: start or previous checkpoint to the
+ * checkpoint, last checkpoint to the finish on the timer line.
  * @param[in] comp
  */
 void CG_DrawStrafeRunTimer(hudComponent_t *comp)
@@ -1017,7 +1114,8 @@ void CG_DrawStrafeRunTimer(hudComponent_t *comp)
 		timer = CG_StrafeRunFormatTime(MAX(0, cg.predictedPlayerState.commandTime - sr.startTime));
 		break;
 	case SR_FINISHED:
-		timer = va("%s%s%s%s", sr.finishColor ? sr.finishColor : S_COLOR_WHITE, CG_StrafeRunFormatTime(sr.time), sr.finishDiff[0] ? " " : "", sr.finishDiff);
+		timer = va("%s%s%s%s%s", sr.finishColor ? sr.finishColor : S_COLOR_WHITE, CG_StrafeRunFormatTime(sr.time), sr.finishDiff[0] ? " " : "", sr.finishDiff,
+		           (comp->style & 4) ? CG_StrafeRunFormatAccuracy(sr.finishAccuracy) : "");
 		break;
 	default:
 		return;
@@ -1042,7 +1140,8 @@ void CG_DrawStrafeRunTimer(hudComponent_t *comp)
 
 	for (i = (comp->style & 2) ? 0 : MAX(0, sr.numSplits - 1); i < sr.numSplits; i++)
 	{
-		CG_StrafeRunDrawLine(comp, &y, sr.splits[i], scale * SR_CHECKPOINT_SCALE);
+		CG_StrafeRunDrawLine(comp, &y, (comp->style & 4) ? va("%s%s", sr.splits[i], CG_StrafeRunFormatAccuracy(sr.splitAccuracy[i])) : sr.splits[i],
+		                     scale * SR_CHECKPOINT_SCALE);
 	}
 }
 

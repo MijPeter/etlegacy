@@ -693,6 +693,48 @@ void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value)
 }
 
 /**
+ * @brief Puts a spectator on allies with their last class and weapons, or
+ * the class's defaults, like /team b would
+ * @return qtrue if they are on allies and alive afterwards
+ */
+static qboolean G_Timerun_JoinAllies(gentity_t *ent)
+{
+	gclient_t *client     = ent->client;
+	int       playerType  = client->sess.playerType;
+	weapon_t  w           = client->sess.playerWeapon;
+	weapon_t  w2          = client->sess.playerWeapon2;
+
+	if (playerType < PC_SOLDIER || playerType > PC_COVERTOPS)
+	{
+		playerType = PC_SOLDIER;
+	}
+
+	if (!IS_VALID_WEAPON(w))
+	{
+		w = GetPlayerClassesData(TEAM_ALLIES, playerType)->classPrimaryWeapons[0].weapon;
+	}
+	else if (GetWeaponTableData(w)->team != TEAM_ALLIES && GetWeaponTableData(w)->weapEquiv)
+	{
+		w = GetWeaponTableData(w)->weapEquiv;
+	}
+
+	if (!IS_VALID_WEAPON(w2))
+	{
+		w2 = BG_GetBestSecondaryWeapon(playerType, TEAM_ALLIES, w, client->sess.skill);
+	}
+	else if (GetWeaponTableData(w2)->team != TEAM_ALLIES && GetWeaponTableData(w2)->weapEquiv)
+	{
+		w2 = GetWeaponTableData(w2)->weapEquiv;
+	}
+
+	client->sess.latchPlayerType = playerType;
+
+	SetTeam(ent, "b", qtrue, w, w2, qtrue);
+
+	return client->sess.sessionTeam == TEAM_ALLIES && client->ps.pm_type != PM_DEAD && !(client->ps.pm_flags & PMF_LIMBO);
+}
+
+/**
  * @brief /straferun <number>: selects a run and teleports to its spot, with
  * no speed, full health and full stamina, so every attempt starts the same
  */
@@ -728,10 +770,20 @@ void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
 		return;
 	}
 
+	// spectators are put on allies, spawning right away (ClientBegin)
 	if (client->sess.sessionTeam == TEAM_SPECTATOR)
 	{
-		trap_SendServerCommand(clientNum, "print \"Join a team to do strafe runs.\n\"");
-		return;
+		if (client->sess.shoutcaster)
+		{
+			trap_SendServerCommand(clientNum, "print \"Shoutcasters can't do strafe runs.\n\"");
+			return;
+		}
+
+		if (!G_Timerun_JoinAllies(ent))
+		{
+			trap_SendServerCommand(clientNum, "print \"Couldn't join a team for the strafe run.\n\"");
+			return;
+		}
 	}
 
 	if (client->ps.pm_type == PM_DEAD || client->ps.stats[STAT_HEALTH] <= 0 || (client->ps.pm_flags & PMF_LIMBO))

@@ -289,6 +289,7 @@ extern vmCvar_t cg_customFont2;
 
 extern vmCvar_t cg_drawSpawnpoints;
 extern vmCvar_t cg_strafeRunDebug;
+extern vmCvar_t cg_strafeRunSounds;
 extern vmCvar_t cg_useCvarCrosshair;
 extern vmCvar_t cg_crosshairSize;
 extern vmCvar_t cg_crosshairAlpha;
