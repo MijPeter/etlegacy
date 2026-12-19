@@ -101,7 +101,7 @@ const hudComponentFields_t hudComponentFields[] =
 	{ HUDF(speed),              CG_DrawSpeed,                     HUD_COMP_TYPE_MULTITEXT, 0.19f,              { "Max Speed",     "Draw Suffix" } },
 	{ HUDF(jumpspeeds),         CG_DrawJumpSpeeds,                HUD_COMP_TYPE_MULTITEXT, 0.19f,              { "No Label",      "No Color",      "Accuracy" } },
 	{ HUDF(strafeaccuracy),     CG_DrawStrafeAccuracy,            HUD_COMP_TYPE_TEXT,      0.19f,              { "Draw Prefix" } },
-	{ HUDF(straferuntimer),     CG_DrawStrafeRunTimer,            HUD_COMP_TYPE_MULTITEXT, 0.25f,              { "No Name",       "Split List",  "Accuracy" } },
+	{ HUDF(straferuntimer),     CG_DrawStrafeRunTimer,            HUD_COMP_TYPE_MULTITEXT, 0.25f,              { "No Name",       "Split List",    "Accuracy" } },
 	{ HUDF(lagometer),          CG_DrawLagometer,                 HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
 	{ HUDF(disconnect),         CG_DrawDisconnect,                HUD_COMP_TYPE_SPECIFIC,  0.35f,              { "No Text" } },
 	{ HUDF(chat),               CG_DrawTeamInfo,                  HUD_COMP_TYPE_FEED,      0.20f,              { "No Team Flag" } },// FIXME: outside cg_draw_hud

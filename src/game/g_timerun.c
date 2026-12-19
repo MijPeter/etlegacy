@@ -278,7 +278,7 @@ void G_Timerun_Init(void)
 	arr = cJSON_GetObjectItemCaseSensitive(root, "teleports");
 	cJSON_ArrayForEach(item, arr)
 	{
-		trTeleport_t *t = &tr.teleports[tr.numTeleports];
+		trTeleport_t *t  = &tr.teleports[tr.numTeleports];
 		char         *id = Q_ReadStringValueJson(item, "id");
 
 		if (tr.numTeleports >= TR_MAX_TELEPORTS)
@@ -343,8 +343,8 @@ void G_Timerun_Init(void)
 	arr = cJSON_GetObjectItemCaseSensitive(root, "runs");
 	cJSON_ArrayForEach(item, arr)
 	{
-		trRun_t *r = &tr.runs[tr.numRuns];
-		char    *name = Q_ReadStringValueJson(item, "name");
+		trRun_t *r        = &tr.runs[tr.numRuns];
+		char    *name     = Q_ReadStringValueJson(item, "name");
 		char    *teleport = Q_ReadStringValueJson(item, "teleport");
 
 		if (tr.numRuns >= TR_MAX_RUNS)
@@ -700,10 +700,10 @@ void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value)
  */
 static qboolean G_Timerun_JoinAllies(gentity_t *ent)
 {
-	gclient_t *client     = ent->client;
-	int       playerType  = client->sess.playerType;
-	weapon_t  w           = client->sess.playerWeapon;
-	weapon_t  w2          = client->sess.playerWeapon2;
+	gclient_t *client    = ent->client;
+	int       playerType = client->sess.playerType;
+	weapon_t  w          = client->sess.playerWeapon;
+	weapon_t  w2         = client->sess.playerWeapon2;
 
 	if (playerType < PC_SOLDIER || playerType > PC_COVERTOPS)
 	{

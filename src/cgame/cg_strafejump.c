@@ -165,7 +165,7 @@ static struct
 	int numFinishes;
 } sr;
 
-static qhandle_t srMarkerShader;
+static qhandle_t   srMarkerShader;
 static sfxHandle_t srStartSound;
 static sfxHandle_t srCheckpointSound; ///< also at the finish
 
@@ -387,9 +387,9 @@ static qboolean CG_InMainAccelZone(const playerState_t *ps, const usercmd_t *cmd
 	qboolean forwards    = CG_StrafingForwards(ps, cmd, wishspeed, wishvel);
 	qboolean rightStrafe = (forwards && cmd->rightmove > 0)
 	                       || (!forwards && (cmd->rightmove < 0 || (cmd->forwardmove != 0 && cmd->rightmove == 0)));
-	float    optAbsolute = CG_AngleNormalizePI(rightStrafe ? velAngle - optAngle : velAngle + optAngle);
-	float    yaw         = atan2(wishvel[1], wishvel[0]);
-	int      i, q;
+	float optAbsolute = CG_AngleNormalizePI(rightStrafe ? velAngle - optAngle : velAngle + optAngle);
+	float yaw         = atan2(wishvel[1], wishvel[0]);
+	int   i, q;
 
 	for (i = 0; i < sj.numSnaps - 1; i++)
 	{
@@ -725,8 +725,8 @@ void CG_DrawJumpSpeeds(hudComponent_t *comp)
 
 	for (i = first; i < sj.count; i++)
 	{
-		int        speed = sj.speeds[i % JUMPSPEEDS_STORED];
-		const char *color = "";
+		int        speed     = sj.speeds[i % JUMPSPEEDS_STORED];
+		const char *color    = "";
 		const char *accuracy = "";
 
 		if (!(comp->style & 2) && i > 0 && i > sj.count - JUMPSPEEDS_STORED)
@@ -905,7 +905,7 @@ static const char *CG_StrafeRunFormatDiff(const char *arg)
  */
 static void CG_StrafeRunAddSplit(int number, double time, const char *diff)
 {
-	const char *d = CG_StrafeRunFormatDiff(diff);
+	const char *d       = CG_StrafeRunFormatDiff(diff);
 	float      accuracy = CG_StrafeRunCloseSegment(time);
 
 	if (sr.numSplits >= SR_MAX_SPLITS)
@@ -936,8 +936,8 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 	if (!Q_stricmp(cmd, "sj_select"))
 	{
 		// sj_select <number> "<name>": selected and teleported
-		sr.state   = SR_READY;
-		sr.number  = Q_atoi(CG_Argv(1));
+		sr.state  = SR_READY;
+		sr.number = Q_atoi(CG_Argv(1));
 		CG_StrafeRunClearSplits();
 		sr.numStarts      = 0;
 		sr.numCheckpoints = 0;

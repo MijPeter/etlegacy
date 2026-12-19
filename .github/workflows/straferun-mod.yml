@@ -132,9 +132,9 @@ jobs:
       - name: Merge mod files
         run: |
           echo "win_x86 win_x86_64 lnx_x86_64 macos_x86_64 macos_aarch64" > platforms.manifest
-          mv platforms/${MOD}_*.pk3 .
-          zip -rvj -MM ${MOD}_*.pk3 platforms.manifest platforms/cgame* platforms/ui*
-          zip -rvj -MM "${MOD}-server-${{ needs.version.outputs.describe }}.zip" ${MOD}_*.pk3 platforms/qagame*
+          mv platforms/"${MOD}"_*.pk3 .
+          zip -rvj -MM "${MOD}"_*.pk3 platforms.manifest platforms/cgame* platforms/ui*
+          zip -rvj -MM "${MOD}-server-${{ needs.version.outputs.describe }}.zip" "${MOD}"_*.pk3 platforms/qagame*
 
       - uses: actions/upload-artifact@v7
         with:
@@ -174,7 +174,7 @@ jobs:
         run: |
           ctx=misc/straferun-server
           mkdir -p "$ctx/$MOD"
-          cp mod/${MOD}_*.pk3 lnx64/qagame*.so "$ctx/$MOD/"
+          cp mod/"${MOD}"_*.pk3 lnx64/qagame*.so "$ctx/$MOD/"
           cp server/etlded* "$ctx/etlded"
           chmod 755 "$ctx/etlded"
           ls -laR "$ctx"
