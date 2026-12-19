@@ -460,7 +460,7 @@ static qboolean G_Timerun_InZone(const trZone_t *zone, const vec3_t point, const
 }
 
 /**
- * @brief Stops the client's run, telling them why
+ * @brief Stops the client's run; the reason only goes to the developer log
  */
 static void G_Timerun_Cancel(gentity_t *ent, const char *reason)
 {
@@ -472,14 +472,15 @@ static void G_Timerun_Cancel(gentity_t *ent, const char *reason)
 	}
 
 	tc->running = qfalse;
+	// the HUD timer shows it; nothing is printed, so the console stays clean
 	trap_SendServerCommand(ent - g_entities, "sj_cancel");
-	trap_SendServerCommand(ent - g_entities, va("cpm \"^3Run cancelled: %s\n\"", reason));
+	G_DPrintf("timerun: client %d run cancelled: %s\n", (int)(ent - g_entities), reason);
 }
 
 /**
  * @brief Forget the client's movement and stop its run
  * @param[in] ent
- * @param[in] reason told to the player if a run was active; NULL on
+ * @param[in] reason for the developer log if a run was active; NULL on
  *            disconnect, which also forgets the selected run
  */
 void G_Timerun_ClientReset(gentity_t *ent, const char *reason)
@@ -563,7 +564,6 @@ void G_Timerun_ClientThink(gentity_t *ent)
 				tc->startTime      = startTime + frac * (ps->commandTime - startTime);
 				tc->nextCheckpoint = 0;
 				trap_SendServerCommand(ent - g_entities, va("sj_start %.3f", tc->startTime));
-				trap_SendServerCommand(ent - g_entities, va("cpm \"^7Run ^3%d. %s^7 started\n\"", run->number, run->name));
 				break;
 			}
 		}
@@ -587,12 +587,10 @@ void G_Timerun_ClientThink(gentity_t *ent)
 			double diff = time - best->splits[tc->nextCheckpoint];
 
 			trap_SendServerCommand(ent - g_entities, va("sj_checkpoint %d %d %.3f %.3f", tc->nextCheckpoint + 1, run->numCheckpoints, time, diff));
-			trap_SendServerCommand(ent - g_entities, va("cpm \"^7Checkpoint %d/%d: ^3%s %s\n\"", tc->nextCheckpoint + 1, run->numCheckpoints, G_Timerun_FormatTime(time), G_Timerun_FormatDiff(diff)));
 		}
 		else
 		{
 			trap_SendServerCommand(ent - g_entities, va("sj_checkpoint %d %d %.3f -", tc->nextCheckpoint + 1, run->numCheckpoints, time));
-			trap_SendServerCommand(ent - g_entities, va("cpm \"^7Checkpoint %d/%d: ^3%s\n\"", tc->nextCheckpoint + 1, run->numCheckpoints, G_Timerun_FormatTime(time)));
 		}
 
 		tc->nextCheckpoint++;
@@ -608,6 +606,7 @@ void G_Timerun_ClientThink(gentity_t *ent)
 		if (G_Timerun_SweepZone(&tr.zones[run->finishes[i]], start, ps->origin, ent->r.mins, ent->r.maxs, &frac))
 		{
 			const char *t;
+			const char *d = "";
 
 			time        = startTime + MAX(frac, minFrac) * (ps->commandTime - startTime) - tc->startTime;
 			tc->running = qfalse;
@@ -615,27 +614,24 @@ void G_Timerun_ClientThink(gentity_t *ent)
 
 			if (best->time > 0)
 			{
-				double     diff = time - best->time;
-				const char *d   = G_Timerun_FormatDiff(diff);
+				double diff = time - best->time;
 
+				d = G_Timerun_FormatDiff(diff);
 				trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f %.3f", time, diff));
+				// centerprint only, it doesn't go to the console
 				trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s %s\"", run->number, run->name, t, d));
-				trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s %s\n\"", run->number, run->name, t, d));
 			}
 			else
 			{
 				trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f -", time));
 				trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s\"", run->number, run->name, t));
-				trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s\n\"", run->number, run->name, t));
 			}
 
-			// a new best: its splits become the ones to beat
+			// a new best, also the first finish: its splits become the ones to
+			// beat. The only run message that goes to the console.
 			if (best->time <= 0 || time < best->time)
 			{
-				if (best->time > 0)
-				{
-					trap_SendServerCommand(ent - g_entities, "cpm \"^2New personal best!\n\"");
-				}
+				trap_SendServerCommand(ent - g_entities, va("cpm \"^2New personal best: ^7%d. %s ^3%s%s%s\n\"", run->number, run->name, t, d[0] ? " " : "", d));
 
 				best->time = time;
 				for (k = 0; k < run->numCheckpoints; k++)
