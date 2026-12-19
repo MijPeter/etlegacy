@@ -419,15 +419,15 @@ static qboolean CG_InMainAccelZone(const playerState_t *ps, const usercmd_t *cmd
  * @brief Speed after one ground frame of pmove (PM_Friction, PM_Accelerate
  * and the velocity rounding) on flat ground.
  * @param[in] vel horizontal velocity before the frame
- * @param[in] dirAngle direction of the acceleration, in radians
+ * @param[in] dx
+ * @param[in] dy direction of the acceleration, a unit vector
  * @param[in] wishspeed
  * @param[in] accel speed the acceleration adds per frame at most
  */
-static float CG_GroundFrameSpeed(const vec2_t vel, float dirAngle, float wishspeed, float accel)
+static float CG_GroundFrameSpeed(const vec2_t vel, float dx, float dy, float wishspeed, float accel)
 {
 	float vx = vel[0], vy = vel[1];
 	float speed = sqrt(vx * vx + vy * vy);
-	float dx = cos(dirAngle), dy = sin(dirAngle);
 	float add;
 
 	if (speed < 1)
@@ -469,9 +469,11 @@ static float CG_GroundFrameSpeed(const vec2_t vel, float dirAngle, float wishspe
  */
 static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel, float wishspeed, float speed, float velAngle)
 {
-	float accel = SA_ACCELERATE * wishspeed * SA_FRAMETIME;
-	float actual, best, tolerance;
-	int   i;
+	float  accel   = SA_ACCELERATE * wishspeed * SA_FRAMETIME;
+	float  wishlen = sqrt(wishvel[0] * wishvel[0] + wishvel[1] * wishvel[1]);
+	float  actual, best, tolerance;
+	double dx, dy, stepCos, stepSin;
+	int    i;
 
 	// variable friction for AI's, as in PM_Accelerate
 	if (ps->friction > 0)
@@ -479,17 +481,36 @@ static double CG_GroundFramePoints(const playerState_t *ps, const vec2_t wishvel
 		accel /= ps->friction;
 	}
 
-	actual = CG_GroundFrameSpeed(ps->velocity, atan2(wishvel[1], wishvel[0]), wishspeed, accel);
+	if (wishlen <= 0)
+	{
+		return 0;
+	}
+
+	actual = CG_GroundFrameSpeed(ps->velocity, wishvel[0] / wishlen, wishvel[1] / wishlen, wishspeed, accel);
 	best   = actual;
+
+	// every direction, starting at the velocity's. The direction is turned
+	// step by step rather than with sin and cos per sample: compilers turn
+	// such a loop into glibc's vector math (libmvec), which old Linux
+	// systems lack.
+	dx      = cos(velAngle);
+	dy      = sin(velAngle);
+	stepCos = cos(2. * M_PI / SA_GROUND_SAMPLES);
+	stepSin = sin(2. * M_PI / SA_GROUND_SAMPLES);
 
 	for (i = 0; i < SA_GROUND_SAMPLES; i++)
 	{
-		float s = CG_GroundFrameSpeed(ps->velocity, velAngle + i * (2.f * M_PI / SA_GROUND_SAMPLES), wishspeed, accel);
+		float  s = CG_GroundFrameSpeed(ps->velocity, (float)dx, (float)dy, wishspeed, accel);
+		double nx;
 
 		if (s > best)
 		{
 			best = s;
 		}
+
+		nx = dx * stepCos - dy * stepSin;
+		dy = dx * stepSin + dy * stepCos;
+		dx = nx;
 	}
 
 	// above what the ground sustains (e.g. just landed), every direction
@@ -1178,6 +1199,7 @@ static void CG_StrafeRunDrawDiamond(const vec3_t origin, const vec4_t color)
 {
 	vec3_t center, top, bottom, ring[4];
 	float  yaw = DEG2RAD(cg.time * 0.09f);
+	float  c = cos(yaw) * SR_MARKER_HALF_W, s = sin(yaw) * SR_MARKER_HALF_W;
 	int    i;
 
 	if (!trap_R_inPVS(cg.refdef_current->vieworg, origin))
@@ -1193,12 +1215,11 @@ static void CG_StrafeRunDrawDiamond(const vec3_t origin, const vec4_t color)
 	VectorCopy(center, bottom);
 	bottom[2] -= SR_MARKER_HALF_H;
 
-	for (i = 0; i < 4; i++)
-	{
-		float a = yaw + i * (M_PI / 2.f);
-
-		VectorSet(ring[i], center[0] + cos(a) * SR_MARKER_HALF_W, center[1] + sin(a) * SR_MARKER_HALF_W, center[2]);
-	}
+	// the four corners, a quarter turn apart
+	VectorSet(ring[0], center[0] + c, center[1] + s, center[2]);
+	VectorSet(ring[1], center[0] - s, center[1] + c, center[2]);
+	VectorSet(ring[2], center[0] - c, center[1] - s, center[2]);
+	VectorSet(ring[3], center[0] + s, center[1] - c, center[2]);
 
 	for (i = 0; i < 4; i++)
 	{
