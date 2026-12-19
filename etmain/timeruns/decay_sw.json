@@ -1,20 +1,89 @@
 {
 	"teleports": [
-		{ "id": "allied_camp", "origin": [3700, 500, 40], "yaw": 270 }
+		{ "id": "allied_camp", "origin": [3700, 500, 40], "yaw": 135 },
+		{ "id": "docs", "origin": [3392, -498, 24], "yaw": 180 },
+		{ "id": "axis_forward_spawn", "origin": [-415, 820, 312], "yaw": 270 },
+		{ "id": "locker_room", "origin": [-329, 2243, 292], "yaw": 90 },
+		{ "id": "side_entrance", "origin": [-1189, 1322, 84], "yaw": 90 },
+		{ "id": "gold_corridor", "origin": [1375, 4400, 180], "yaw": 270 },
+		{ "id": "main_stairs_top", "origin": [762, 1726, 288], "yaw": 85 }
 	],
 	"zones": [
-		{ "id": "allied_camp_exit", "mins": [3150, 30, 0], "maxs": [3760, 90, 150] },
-		{ "id": "decay_field_middle", "mins": [1750, -1200, -50], "maxs": [1800, 800, 300] },
-		{ "id": "forward_flag", "mins": [108, -345, 60], "maxs": [188, -265, 180] }
+		{ "id": "allied_camp_north_exit", "mins": [3080, 975, 0], "maxs": [3365, 1035, 150] },
+		{ "id": "decay_field_middle", "mins": [1750, -2100, -200], "maxs": [1800, 5540, 800] },
+		{ "id": "forward_flag", "mins": [108, -345, 60], "maxs": [188, -265, 180] },
+
+		{ "id": "docs_table", "mins": [3222, -572, -10], "maxs": [3318, -428, 120] },
+		{ "id": "transmitter", "mins": [-783, -389, 61], "maxs": [-664, -131, 164] },
+
+		{ "id": "forward_spawn_south_exit", "mins": [-545, 645, 270], "maxs": [-280, 700, 420] },
+		{ "id": "south_cabinets", "mins": [110, -1645, 200], "maxs": [240, -1560, 300] },
+
+		{ "id": "locker_room_east_door", "mins": [-218, 2730, 255], "maxs": [-166, 2822, 400] },
+		{ "id": "generator", "mins": [931, 3050, 0], "maxs": [1065, 3352, 152] },
+
+		{ "id": "side_entrance_north", "mins": [-1305, 1500, 30], "maxs": [-880, 1550, 250] },
+		{ "id": "gold", "mins": [1330, 4080, 140], "maxs": [1420, 4350, 260] },
+
+		{ "id": "main_stairs_landing", "mins": [800, 1630, 255], "maxs": [850, 1870, 400] },
+		{ "id": "truck", "mins": [3321, 2532, 0], "maxs": [3474, 2627, 110] }
 	],
 	"runs": [
 		{
 			"number": 1,
 			"name": "Allies first spawn -> Flag",
 			"teleport": "allied_camp",
-			"start": ["allied_camp_exit"],
+			"start": ["allied_camp_north_exit"],
 			"checkpoints": ["decay_field_middle"],
 			"finish": ["forward_flag"]
+		},
+		{
+			"number": 2,
+			"name": "Docs -> Transmitter",
+			"teleport": "docs",
+			"start": ["docs_table"],
+			"checkpoints": [],
+			"finish": ["transmitter"]
+		},
+		{
+			"number": 3,
+			"name": "Axis first spawn -> Ammo cabinets",
+			"teleport": "axis_forward_spawn",
+			"start": ["forward_spawn_south_exit"],
+			"checkpoints": [],
+			"finish": ["south_cabinets"]
+		},
+		{
+			"number": 4,
+			"name": "Allies cp spawn -> Generator",
+			"teleport": "side_entrance",
+			"start": ["side_entrance_north"],
+			"checkpoints": [],
+			"finish": ["generator"]
+		},
+		{
+			"number": 5,
+			"name": "Allies 2nd spawn -> Gold",
+			"teleport": "locker_room",
+			"start": ["locker_room_east_door"],
+			"checkpoints": [],
+			"finish": ["gold"]
+		},
+		{
+			"number": 6,
+			"name": "Allies top of main stairs -> Truck",
+			"teleport": "main_stairs_top",
+			"start": ["main_stairs_landing"],
+			"checkpoints": [],
+			"finish": ["truck"]
+		},
+		{
+			"number": 7,
+			"name": "Gold -> Truck",
+			"teleport": "gold_corridor",
+			"start": ["gold"],
+			"checkpoints": [],
+			"finish": ["truck"]
 		}
 	]
 }
