@@ -3669,6 +3669,7 @@ static consoleCommand_t commands[] =
 	{ "oinfo",                  CG_PrintObjectiveInfo_f      },
 	{ "resetmaxspeed",          CG_ResetMaxSpeed_f           },
 	{ "resetjumpspeeds",        CG_ResetJumpSpeeds_f         },
+	{ "resetstrafeaccuracy",    CG_ResetStrafeAccuracy_f     },
 	{ "listspawnpt",            CG_ListSpawnPoints_f         },
 	{ "setspawnpt",             CG_SetSpawnPoint_f           },
 	{ "setclosestspawnpt",      CG_SetClosestSpawn_f         },
