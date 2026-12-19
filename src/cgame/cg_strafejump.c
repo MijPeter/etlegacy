@@ -83,6 +83,9 @@ typedef struct
 
 static strafeJumpData_t sj;
 
+#define SR_MAX_SPLITS       32    ///< checkpoints, TR_MAX_CHECKPOINTS in g_timerun.c
+#define SR_CHECKPOINT_SCALE 0.8f  ///< checkpoint lines are drawn this much smaller than the timer
+
 typedef enum
 {
 	SR_NONE,     ///< no run selected
@@ -101,6 +104,10 @@ static struct
 	char name[MAX_QPATH];
 	double startTime; ///< command time of the start, ms
 	double time;      ///< final time, ms
+	char splits[SR_MAX_SPLITS][48]; ///< "cpN: time diff" of each checkpoint reached, only the diff colored
+	int numSplits;
+	char finishDiff[32];              ///< the finish's diff to the best run, colored; empty if none
+	const char *finishColor;          ///< of the finish time: green faster than the best, red slower, else white
 } sr;
 
 /**
@@ -710,6 +717,69 @@ static void CG_StrafeJump_ResetAll(void)
 }
 
 /**
+ * @brief Formats a time in ms as m:ss.mmm
+ */
+static const char *CG_StrafeRunFormatTime(double ms)
+{
+	int t = (int)(ms + 0.5);
+
+	return va("%d:%02d.%03d", t / 60000, (t / 1000) % 60, t % 1000);
+}
+
+/**
+ * @brief Formats a diff to the best run sent by the server: red +s.mmm when
+ * slower, green -s.mmm when faster, white when equal to the ms
+ * @param[in] arg diff in ms, or "-" when there is no best run yet
+ */
+static const char *CG_StrafeRunFormatDiff(const char *arg)
+{
+	int d, a;
+
+	if (!arg[0] || (arg[0] == '-' && !arg[1]))
+	{
+		return "";
+	}
+
+	d = (int)floor(Q_atof(arg) + 0.5);
+	a = abs(d);
+
+	if (a >= 60000)
+	{
+		return va("%s%c%d:%02d.%03d", d > 0 ? S_COLOR_RED : S_COLOR_GREEN, d > 0 ? '+' : '-', a / 60000, (a / 1000) % 60, a % 1000);
+	}
+
+	return va("%s%c%d.%03d", d > 0 ? S_COLOR_RED : d < 0 ? S_COLOR_GREEN : S_COLOR_WHITE, d > 0 ? '+' : d < 0 ? '-' : ' ', a / 1000, a % 1000);
+}
+
+/**
+ * @brief Remembers the time a checkpoint was reached, with its colored diff
+ * to the best run
+ * @param[in] number checkpoint number, from 1
+ * @param[in] time ms since the start
+ * @param[in] diff diff in ms as sent by the server, or "-"
+ */
+static void CG_StrafeRunAddSplit(int number, double time, const char *diff)
+{
+	const char *d = CG_StrafeRunFormatDiff(diff);
+
+	if (sr.numSplits >= SR_MAX_SPLITS)
+	{
+		return;
+	}
+
+	Com_sprintf(sr.splits[sr.numSplits++], sizeof(sr.splits[0]), "cp%d: %s%s%s", number, CG_StrafeRunFormatTime(time), d[0] ? " " : "", d);
+}
+
+/**
+ * @brief Clears the splits of the previous attempt
+ */
+static void CG_StrafeRunClearSplits(void)
+{
+	sr.numSplits     = 0;
+	sr.finishDiff[0] = '\0';
+}
+
+/**
  * @brief Strafe run events from the server (g_timerun.c)
  * @return qtrue if the command was one of them
  */
@@ -718,8 +788,9 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 	if (!Q_stricmp(cmd, "sj_select"))
 	{
 		// sj_select <number> "<name>": selected and teleported
-		sr.state  = SR_READY;
-		sr.number = Q_atoi(CG_Argv(1));
+		sr.state   = SR_READY;
+		sr.number  = Q_atoi(CG_Argv(1));
+		CG_StrafeRunClearSplits();
 		Q_strncpyz(sr.name, CG_Argv(2), sizeof(sr.name));
 		CG_StrafeJump_ResetAll();
 		return qtrue;
@@ -730,15 +801,44 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 		// sj_start <command time ms>
 		sr.state     = SR_RUNNING;
 		sr.startTime = Q_atof(CG_Argv(1));
+		CG_StrafeRunClearSplits();
 		CG_StrafeJump_ResetAll();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "sj_checkpoint"))
+	{
+		// sj_checkpoint <number> <of> <time ms> <diff ms, or - without a best run>
+		int    number = Q_atoi(CG_Argv(1));
+		double time   = Q_atof(CG_Argv(3));
+		char   diff[32];
+
+		Q_strncpyz(diff, CG_Argv(4), sizeof(diff));
+		CG_StrafeRunAddSplit(number, time, diff);
 		return qtrue;
 	}
 
 	if (!Q_stricmp(cmd, "sj_finish"))
 	{
-		// sj_finish <run time ms>
+		// sj_finish <run time ms> <diff ms, or - without a best run>
+		char diff[32];
+
 		sr.state = SR_FINISHED;
 		sr.time  = Q_atof(CG_Argv(1));
+		Q_strncpyz(diff, CG_Argv(2), sizeof(diff));
+		Q_strncpyz(sr.finishDiff, CG_StrafeRunFormatDiff(diff), sizeof(sr.finishDiff));
+
+		// same rounding to the ms as the diff text
+		if (!diff[0] || (diff[0] == '-' && !diff[1]))
+		{
+			sr.finishColor = S_COLOR_WHITE; // no best run yet
+		}
+		else
+		{
+			int d = (int)floor(Q_atof(diff) + 0.5);
+
+			sr.finishColor = d < 0 ? S_COLOR_GREEN : d > 0 ? S_COLOR_RED : S_COLOR_WHITE;
+		}
 		return qtrue;
 	}
 
@@ -754,52 +854,92 @@ qboolean CG_StrafeJump_ServerCommand(const char *cmd)
 	return qfalse;
 }
 
-/**
- * @brief Formats a time in ms as m:ss.mmm
- */
-static const char *CG_StrafeRunFormatTime(double ms)
-{
-	int t = (int)(ms + 0.5);
 
-	return va("%d:%02d.%03d", t / 60000, (t / 1000) % 60, t % 1000);
+/**
+ * @brief Draws one line of the run timer, aligned like the component
+ * @param[in] comp
+ * @param[in,out] y top of the line, moved below it
+ * @param[in] str
+ * @param[in] scale
+ */
+static void CG_StrafeRunDrawLine(hudComponent_t *comp, float *y, const char *str, float scale)
+{
+	fontHelper_t *font = &cgs.media.limboFont1;
+	float        w     = CG_Text_Width_Ext(str, scale, 0, font);
+	float        h     = CG_Text_Height_Ext("A", scale, 0, font);
+	float        x     = comp->location.x;
+
+	switch (comp->alignText)
+	{
+	case ITEM_ALIGN_RIGHT:
+		x += comp->location.w - w;
+		break;
+	case ITEM_ALIGN_CENTER:
+	case ITEM_ALIGN_CENTER2:
+		x += (comp->location.w - w) * .5f;
+		break;
+	default:
+		break;
+	}
+
+	*y += h;
+	CG_Text_Paint_Ext(x, *y, scale, scale, comp->colorMain, str, 0, 0, comp->styleText, font);
+	*y += h * .6f;
 }
 
 /**
- * @brief HUD component: the selected strafe run and its timer. Grey while
- * waiting for the start zone, running while the run is on, green when
- * finished. Style 1 hides the run name.
+ * @brief HUD component: the selected strafe run and its timer, grey while
+ * waiting for the start zone, counting during the run. When finished, the
+ * time is green if faster than the best run, red if slower, white if equal
+ * or the first, followed by the diff (red +, green -, white equal).
+ *
+ * Below, in a smaller font, "cpN: time diff" for the last checkpoint
+ * reached, or with style 2 for every checkpoint of the current run. Only
+ * the diffs are colored. Style 1 hides the run name.
  * @param[in] comp
  */
 void CG_DrawStrafeRunTimer(hudComponent_t *comp)
 {
-	const char *color;
-	const char *time;
+	float      scale = CG_ComputeScale(comp);
+	float      y     = comp->location.y;
+	const char *timer;
+	int        i;
 
 	switch (sr.state)
 	{
 	case SR_READY:
-		color = S_COLOR_MDGREY;
-		time  = CG_StrafeRunFormatTime(0);
+		timer = va(S_COLOR_MDGREY "%s", CG_StrafeRunFormatTime(0));
 		break;
 	case SR_RUNNING:
 		// command time, like the server's timer, so it runs smoothly with prediction
-		color = "";
-		time  = CG_StrafeRunFormatTime(MAX(0, cg.predictedPlayerState.commandTime - sr.startTime));
+		timer = CG_StrafeRunFormatTime(MAX(0, cg.predictedPlayerState.commandTime - sr.startTime));
 		break;
 	case SR_FINISHED:
-		color = S_COLOR_GREEN;
-		time  = CG_StrafeRunFormatTime(sr.time);
+		timer = va("%s%s%s%s", sr.finishColor ? sr.finishColor : S_COLOR_WHITE, CG_StrafeRunFormatTime(sr.time), sr.finishDiff[0] ? " " : "", sr.finishDiff);
 		break;
 	default:
 		return;
 	}
 
-	if (comp->style & 1)
+	if (comp->showBackGround)
 	{
-		CG_DrawCompText(comp, va("%s%s", color, time), comp->colorMain, comp->styleText, &cgs.media.limboFont1);
+		CG_FillRect(comp->location.x, comp->location.y, comp->location.w, comp->location.h, comp->colorBackground);
 	}
-	else
+
+	if (comp->showBorder)
 	{
-		CG_DrawCompMultilineText(comp, va("%d. %s\n%s%s", sr.number, sr.name, color, time), comp->colorMain, comp->alignText, comp->styleText, &cgs.media.limboFont1);
+		CG_DrawRect_FixedBorder(comp->location.x, comp->location.y, comp->location.w, comp->location.h, 1, comp->colorBorder);
+	}
+
+	if (!(comp->style & 1))
+	{
+		CG_StrafeRunDrawLine(comp, &y, va("%d. %s", sr.number, sr.name), scale);
+	}
+
+	CG_StrafeRunDrawLine(comp, &y, timer, scale);
+
+	for (i = (comp->style & 2) ? 0 : MAX(0, sr.numSplits - 1); i < sr.numSplits; i++)
+	{
+		CG_StrafeRunDrawLine(comp, &y, sr.splits[i], scale * SR_CHECKPOINT_SCALE);
 	}
 }

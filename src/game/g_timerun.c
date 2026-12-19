@@ -85,6 +85,15 @@ typedef struct
 	int numFinishes;
 } trRun_t;
 
+/**
+ * @brief A player's best complete run of one route, for the diffs
+ */
+typedef struct
+{
+	float time;                            ///< ms, 0 if none yet
+	float splits[TR_MAX_CHECKPOINTS];      ///< checkpoint times of that run
+} trBest_t;
+
 typedef struct
 {
 	int run;                               ///< selected run, index into tr.runs, -1 for none
@@ -97,6 +106,8 @@ typedef struct
 	vec3_t lastOrigin;
 	int lastCommandTime;
 	int lastTeleportBit;
+
+	trBest_t best[TR_MAX_RUNS];            ///< this connection only, until bests are saved
 } trClient_t;
 
 static struct
@@ -119,6 +130,23 @@ static const char *G_Timerun_FormatTime(double ms)
 	int t = (int)(ms + 0.5);
 
 	return va("%d:%02d.%03d", t / 60000, (t / 1000) % 60, t % 1000);
+}
+
+/**
+ * @brief Formats the difference to the best run's time as a colored
+ * +s.mmm (red, slower), -s.mmm (green, faster) or white when equal to the ms
+ */
+static const char *G_Timerun_FormatDiff(double diff)
+{
+	int d = (int)floor(diff + 0.5);
+	int a = abs(d);
+
+	if (a >= 60000)
+	{
+		return va("%s%c%d:%02d.%03d", d > 0 ? "^1" : "^2", d > 0 ? '+' : '-', a / 60000, (a / 1000) % 60, a % 1000);
+	}
+
+	return va("%s%c%d.%03d", d > 0 ? "^1" : d < 0 ? "^2" : "^7", d > 0 ? '+' : d < 0 ? '-' : ' ', a / 1000, a % 1000);
 }
 
 /**
@@ -461,6 +489,7 @@ void G_Timerun_ClientReset(gentity_t *ent, const char *reason)
 	else
 	{
 		tc->run = -1;
+		Com_Memset(tc->best, 0, sizeof(tc->best));
 	}
 
 	tc->running = qfalse;
@@ -477,11 +506,12 @@ void G_Timerun_ClientThink(gentity_t *ent)
 	trClient_t    *tc     = &tr.clients[ent - g_entities];
 	playerState_t *ps     = &client->ps;
 	trRun_t       *run;
+	trBest_t      *best;
 	vec3_t        start;
 	int           startTime, teleportBit = ps->eFlags & EF_TELEPORT_BIT;
 	float         frac, minFrac;
 	double        time;
-	int           i;
+	int           i, k;
 
 	if (tc->run < 0 || client->sess.sessionTeam == TEAM_SPECTATOR)
 	{
@@ -505,7 +535,8 @@ void G_Timerun_ClientThink(gentity_t *ent)
 		return;
 	}
 
-	run = &tr.runs[tc->run];
+	run  = &tr.runs[tc->run];
+	best = &tc->best[tc->run];
 	VectorCopy(tc->lastOrigin, start);
 	startTime = tc->lastCommandTime;
 
@@ -544,8 +575,22 @@ void G_Timerun_ClientThink(gentity_t *ent)
 		time    = startTime + minFrac * (ps->commandTime - startTime) - tc->startTime;
 
 		tc->checkpointTimes[tc->nextCheckpoint] = time;
+
+		// compared with the same checkpoint of the best run
+		if (best->time > 0)
+		{
+			double diff = time - best->splits[tc->nextCheckpoint];
+
+			trap_SendServerCommand(ent - g_entities, va("sj_checkpoint %d %d %.3f %.3f", tc->nextCheckpoint + 1, run->numCheckpoints, time, diff));
+			trap_SendServerCommand(ent - g_entities, va("cpm \"^7Checkpoint %d/%d: ^3%s %s\n\"", tc->nextCheckpoint + 1, run->numCheckpoints, G_Timerun_FormatTime(time), G_Timerun_FormatDiff(diff)));
+		}
+		else
+		{
+			trap_SendServerCommand(ent - g_entities, va("sj_checkpoint %d %d %.3f -", tc->nextCheckpoint + 1, run->numCheckpoints, time));
+			trap_SendServerCommand(ent - g_entities, va("cpm \"^7Checkpoint %d/%d: ^3%s\n\"", tc->nextCheckpoint + 1, run->numCheckpoints, G_Timerun_FormatTime(time)));
+		}
+
 		tc->nextCheckpoint++;
-		trap_SendServerCommand(ent - g_entities, va("cpm \"^7Checkpoint %d/%d: ^3%s\n\"", tc->nextCheckpoint, run->numCheckpoints, G_Timerun_FormatTime(time)));
 	}
 
 	if (tc->nextCheckpoint < run->numCheckpoints)
@@ -563,10 +608,36 @@ void G_Timerun_ClientThink(gentity_t *ent)
 			tc->running = qfalse;
 			t           = G_Timerun_FormatTime(time);
 
-			trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f", time));
+			if (best->time > 0)
+			{
+				double     diff = time - best->time;
+				const char *d   = G_Timerun_FormatDiff(diff);
 
-			trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s\"", run->number, run->name, t));
-			trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s\n\"", run->number, run->name, t));
+				trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f %.3f", time, diff));
+				trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s %s\"", run->number, run->name, t, d));
+				trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s %s\n\"", run->number, run->name, t, d));
+			}
+			else
+			{
+				trap_SendServerCommand(ent - g_entities, va("sj_finish %.3f -", time));
+				trap_SendServerCommand(ent - g_entities, va("cp \"^2Finished ^7%d. %s\n^3%s\"", run->number, run->name, t));
+				trap_SendServerCommand(ent - g_entities, va("print \"^2Finished ^7%d. %s in ^3%s\n\"", run->number, run->name, t));
+			}
+
+			// a new best: its splits become the ones to beat
+			if (best->time <= 0 || time < best->time)
+			{
+				if (best->time > 0)
+				{
+					trap_SendServerCommand(ent - g_entities, "cpm \"^2New personal best!\n\"");
+				}
+
+				best->time = time;
+				for (k = 0; k < run->numCheckpoints; k++)
+				{
+					best->splits[k] = tc->checkpointTimes[k];
+				}
+			}
 			break;
 		}
 	}
@@ -590,7 +661,10 @@ void Cmd_Straferuns_f(gentity_t *ent, unsigned int dwCommand, int value)
 
 	for (i = 0; i < tr.numRuns; i++)
 	{
-		trap_SendServerCommand(clientNum, va("print \"^3%3d^7. %s%s\n\"", tr.runs[i].number, tr.runs[i].name,
+		float best = tr.clients[clientNum].best[i].time;
+
+		trap_SendServerCommand(clientNum, va("print \"^3%3d^7. %s%s%s\n\"", tr.runs[i].number, tr.runs[i].name,
+		                                     best > 0 ? va("  ^7best ^3%s", G_Timerun_FormatTime(best)) : "",
 		                                     tr.clients[clientNum].run == i ? " ^2(selected)" : ""));
 	}
 }

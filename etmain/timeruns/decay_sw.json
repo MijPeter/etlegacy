@@ -4,6 +4,7 @@
 	],
 	"zones": [
 		{ "id": "allied_camp_exit", "mins": [3150, 30, 0], "maxs": [3760, 90, 150] },
+		{ "id": "decay_field_middle", "mins": [1750, -1200, -50], "maxs": [1800, 800, 300] },
 		{ "id": "forward_flag", "mins": [108, -345, 60], "maxs": [188, -265, 180] }
 	],
 	"runs": [
@@ -12,7 +13,7 @@
 			"name": "Allies first spawn -> Flag",
 			"teleport": "allied_camp",
 			"start": ["allied_camp_exit"],
-			"checkpoints": [],
+			"checkpoints": ["decay_field_middle"],
 			"finish": ["forward_flag"]
 		}
 	]
