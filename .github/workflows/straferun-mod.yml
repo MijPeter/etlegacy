@@ -4,8 +4,11 @@
 # jobs of ci.yml. The mod name comes from MODNAME in CMakeLists.txt and
 # easybuild.sh.
 #
-# Run it by hand from the Actions tab (or `gh workflow run straferun-mod.yml
-# --ref strafejump`); the result is the "straferun-mod" artifact:
+# It runs when a tag starting with "straferun-" is pushed, e.g.
+#   git tag straferun-2 && git push origin straferun-2
+# building the tagged commit, or by hand from the Actions tab once the
+# workflow is on the default branch. The result is the "straferun-mod"
+# artifact:
 #   straferun_<version>.pk3     goes into the server's straferun/ folder,
 #                                clients download it from the server
 #   straferun-server-<ver>.zip  the pk3 plus the server libraries (qagame)
@@ -14,6 +17,9 @@
 name: Straferun mod
 
 on:
+  push:
+    tags:
+      - "straferun-*"
   workflow_dispatch:
 
 env:
@@ -38,11 +44,13 @@ jobs:
         id: git
         run: |
           git fetch --tags --force || true
-          if ! git describe --abbrev=0 >/dev/null 2>&1; then
+          if ! git describe --match 'v[0-9]*' --abbrev=0 >/dev/null 2>&1; then
             git fetch --tags https://github.com/etlegacy/etlegacy.git || true
           fi
-          git_describe=$(git describe --abbrev=7 2>/dev/null | awk '{$1=$1};1')
-          git_tag=$(git describe --abbrev=0 2>/dev/null | awk '{$1=$1};1')
+          # only ET: Legacy's version tags, not the straferun-* ones that
+          # start this workflow
+          git_describe=$(git describe --match 'v[0-9]*' --abbrev=7 2>/dev/null | awk '{$1=$1};1')
+          git_tag=$(git describe --match 'v[0-9]*' --abbrev=0 2>/dev/null | awk '{$1=$1};1')
           echo "Version info: $git_describe ?? $git_tag"
           {
             echo "describe=$git_describe"
