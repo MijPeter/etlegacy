@@ -153,6 +153,8 @@ static const cmd_reference_t aCommandInfo[] =
 	{ "sgstats",        CMD_USAGE_ANY_TIME,          qtrue,       qfalse, Cmd_sgStats_f,                       ""                                                                                           },
 
 	{ "straferun",      CMD_USAGE_NO_INTERMISSION,   qtrue,       qfalse, Cmd_Straferun_f,                     " <number>:^7 Select a strafe run and teleport to it"                                        },
+	{ "straferun_load", CMD_USAGE_NO_INTERMISSION,   qtrue,       qfalse, Cmd_StraferunLoad_f,                 ":^7 Go back to the position saved with straferun_save"                                      },
+	{ "straferun_save", CMD_USAGE_NO_INTERMISSION,   qtrue,       qfalse, Cmd_StraferunSave_f,                 ":^7 Save the current position, not during a run"                                            },
 	{ "straferuns",     CMD_USAGE_ANY_TIME,          qtrue,       qfalse, Cmd_Straferuns_f,                    ":^7 List the strafe runs of this map"                                                       },
 	{ "showstats",      CMD_USAGE_ANY_TIME,          qtrue,       qfalse, G_PrintAccuracyLog,                  ":^7 Shows weapon accuracy stats"                                                            },
 	{ "specinvite",     CMD_USAGE_ANY_TIME,          qtrue,       qtrue,  G_specinvite_cmd,                    ":^7 Invites a player to spectate a speclock'ed team"                                        },

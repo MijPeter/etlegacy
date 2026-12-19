@@ -108,6 +108,10 @@ typedef struct
 	int lastTeleportBit;
 
 	trBest_t best[TR_MAX_RUNS];            ///< this connection only, until bests are saved
+
+	qboolean hasSave;                      ///< /straferun_save position, this map and connection
+	vec3_t saveOrigin;
+	vec3_t saveAngles;
 } trClient_t;
 
 static struct
@@ -488,7 +492,8 @@ void G_Timerun_ClientReset(gentity_t *ent, const char *reason)
 	}
 	else
 	{
-		tc->run = -1;
+		tc->run     = -1;
+		tc->hasSave = qfalse;
 		Com_Memset(tc->best, 0, sizeof(tc->best));
 	}
 
@@ -735,13 +740,122 @@ static qboolean G_Timerun_JoinAllies(gentity_t *ent)
 }
 
 /**
+ * @brief Before teleporting to a run or a saved position: spectators are
+ * put on allies (spawning right away, ClientBegin), the dead are refused
+ * @return qtrue if the player can be teleported
+ */
+static qboolean G_Timerun_ReadyToTeleport(gentity_t *ent)
+{
+	gclient_t *client   = ent->client;
+	int       clientNum = ent - g_entities;
+
+	if (client->sess.sessionTeam == TEAM_SPECTATOR)
+	{
+		if (client->sess.shoutcaster)
+		{
+			trap_SendServerCommand(clientNum, "print \"Shoutcasters can't do strafe runs.\n\"");
+			return qfalse;
+		}
+
+		if (!G_Timerun_JoinAllies(ent))
+		{
+			trap_SendServerCommand(clientNum, "print \"Couldn't join a team for the strafe run.\n\"");
+			return qfalse;
+		}
+	}
+
+	if (client->ps.pm_type == PM_DEAD || client->ps.stats[STAT_HEALTH] <= 0 || (client->ps.pm_flags & PMF_LIMBO))
+	{
+		trap_SendServerCommand(clientNum, "print \"You can't do that while dead.\n\"");
+		return qfalse;
+	}
+
+	return qtrue;
+}
+
+/**
+ * @brief Teleports standing still, with full health and stamina, so every
+ * attempt starts the same way
+ */
+static void G_Timerun_Teleport(gentity_t *ent, const vec3_t origin, const vec3_t angles)
+{
+	gclient_t *client = ent->client;
+
+	TeleportPlayer(ent, origin, angles);
+
+	VectorClear(client->ps.velocity);
+	client->ps.stats[STAT_HEALTH]     = ent->health = client->ps.stats[STAT_MAX_HEALTH];
+	client->ps.stats[STAT_SPRINTTIME] = (int)SPRINTTIME;
+	client->pmext.sprintTime          = (int)SPRINTTIME;
+}
+
+/**
+ * @brief /straferun_save: remembers the position and view, not during a run
+ */
+void Cmd_StraferunSave_f(gentity_t *ent, unsigned int dwCommand, int value)
+{
+	gclient_t  *client   = ent->client;
+	int        clientNum = ent - g_entities;
+	trClient_t *tc       = &tr.clients[clientNum];
+
+	if (client->sess.sessionTeam == TEAM_SPECTATOR)
+	{
+		trap_SendServerCommand(clientNum, "print \"Join a team or select a run to save a position.\n\"");
+		return;
+	}
+
+	if (client->ps.pm_type == PM_DEAD || client->ps.stats[STAT_HEALTH] <= 0 || (client->ps.pm_flags & PMF_LIMBO))
+	{
+		trap_SendServerCommand(clientNum, "print \"You can't save while dead.\n\"");
+		return;
+	}
+
+	if (tc->running)
+	{
+		trap_SendServerCommand(clientNum, "cpm \"^3You can't save during a run\n\"");
+		return;
+	}
+
+	VectorCopy(client->ps.origin, tc->saveOrigin);
+	VectorCopy(client->ps.viewangles, tc->saveAngles);
+	tc->hasSave = qtrue;
+
+	trap_SendServerCommand(clientNum, "cpm \"^7Position saved\n\"");
+}
+
+/**
+ * @brief /straferun_load: back to the saved position and view, standing
+ * still with full health and stamina; cancels the active run but keeps the
+ * selected one
+ */
+void Cmd_StraferunLoad_f(gentity_t *ent, unsigned int dwCommand, int value)
+{
+	int        clientNum = ent - g_entities;
+	trClient_t *tc       = &tr.clients[clientNum];
+
+	if (!tc->hasSave)
+	{
+		trap_SendServerCommand(clientNum, "print \"No saved position, see /straferun_save\n\"");
+		return;
+	}
+
+	if (!G_Timerun_ReadyToTeleport(ent))
+	{
+		return;
+	}
+
+	// a reset, not only a cancel, so the run's zones aren't swept from where we were
+	G_Timerun_ClientReset(ent, "position loaded");
+	G_Timerun_Teleport(ent, tc->saveOrigin, tc->saveAngles);
+}
+
+/**
  * @brief /straferun <number>: selects a run and teleports to its spot, with
  * no speed, full health and full stamina, so every attempt starts the same
  */
 void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
 {
 	int          clientNum = ent - g_entities;
-	gclient_t    *client   = ent->client;
 	char         arg[MAX_TOKEN_CHARS];
 	trTeleport_t *t;
 	vec3_t       angles;
@@ -770,25 +884,8 @@ void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
 		return;
 	}
 
-	// spectators are put on allies, spawning right away (ClientBegin)
-	if (client->sess.sessionTeam == TEAM_SPECTATOR)
+	if (!G_Timerun_ReadyToTeleport(ent))
 	{
-		if (client->sess.shoutcaster)
-		{
-			trap_SendServerCommand(clientNum, "print \"Shoutcasters can't do strafe runs.\n\"");
-			return;
-		}
-
-		if (!G_Timerun_JoinAllies(ent))
-		{
-			trap_SendServerCommand(clientNum, "print \"Couldn't join a team for the strafe run.\n\"");
-			return;
-		}
-	}
-
-	if (client->ps.pm_type == PM_DEAD || client->ps.stats[STAT_HEALTH] <= 0 || (client->ps.pm_flags & PMF_LIMBO))
-	{
-		trap_SendServerCommand(clientNum, "print \"You can't select a strafe run while dead.\n\"");
 		return;
 	}
 
@@ -797,12 +894,7 @@ void Cmd_Straferun_f(gentity_t *ent, unsigned int dwCommand, int value)
 
 	t = &tr.teleports[tr.runs[i].teleport];
 	VectorSet(angles, 0, t->yaw, 0);
-	TeleportPlayer(ent, t->origin, angles);
-
-	VectorClear(client->ps.velocity);
-	client->ps.stats[STAT_HEALTH]      = ent->health = client->ps.stats[STAT_MAX_HEALTH];
-	client->ps.stats[STAT_SPRINTTIME]  = (int)SPRINTTIME;
-	client->pmext.sprintTime           = (int)SPRINTTIME;
+	G_Timerun_Teleport(ent, t->origin, angles);
 
 	trap_SendServerCommand(clientNum, va("sj_select %d \"%s\"", tr.runs[i].number, tr.runs[i].name));
 	G_Timerun_SendZones(clientNum, &tr.runs[i]);
