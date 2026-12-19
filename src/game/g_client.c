@@ -3021,6 +3021,9 @@ void ClientSpawn(gentity_t *ent, qboolean revived, qboolean teamChange, qboolean
 	qboolean           savedLegacyDownedViewAnglesValid;
 	vec3_t             savedLegacyDownedViewAngles;
 
+	// a new life or team: no run carries over
+	G_Timerun_ClientReset(ent, "respawned");
+
 	client->pers.lastSpawnTime            = level.time;
 	client->pers.lastBattleSenseBonusTime = level.timeCurrent;
 	client->pers.lastHQMineReportTime     = level.timeCurrent;
@@ -3517,6 +3520,8 @@ void ClientDisconnect(int clientNum)
 	{
 		return;
 	}
+
+	G_Timerun_ClientReset(ent, NULL);
 
 #ifdef FEATURE_RATING
 	// rating already recorded before intermission

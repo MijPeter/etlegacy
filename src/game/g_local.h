@@ -1913,6 +1913,11 @@ void *G_Alloc(unsigned int size);
 void G_InitMemory(void);
 void Svcmd_GameMem_f(void);
 
+// g_timerun.c
+void G_Timerun_Init(void);
+void G_Timerun_ClientThink(gentity_t *ent);
+void G_Timerun_ClientReset(gentity_t *ent, const char *reason);
+
 // g_session.c
 qboolean G_ReadSessionData(gclient_t *client);
 void G_InitSessionData(gclient_t *client, const char *userinfo);

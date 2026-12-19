@@ -1,0 +1,19 @@
+{
+	"teleports": [
+		{ "id": "allied_camp", "origin": [3700, 500, 40], "yaw": 270 }
+	],
+	"zones": [
+		{ "id": "allied_camp_exit", "mins": [3150, 30, 0], "maxs": [3760, 90, 150] },
+		{ "id": "forward_flag", "mins": [108, -345, 60], "maxs": [188, -265, 180] }
+	],
+	"runs": [
+		{
+			"number": 1,
+			"name": "Allies first spawn -> Flag",
+			"teleport": "allied_camp",
+			"start": ["allied_camp_exit"],
+			"checkpoints": [],
+			"finish": ["forward_flag"]
+		}
+	]
+}

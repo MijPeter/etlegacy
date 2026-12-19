@@ -1843,6 +1843,8 @@ void G_InitGame(int levelTime, int randomSeed, int restart, int etLegacyServer, 
 	// parse the key/value pairs and spawn gentities
 	G_SpawnEntitiesFromString();
 
+	G_Timerun_Init();
+
 	// debris test
 	G_LinkDebris();
 
